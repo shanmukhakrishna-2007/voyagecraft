@@ -8,6 +8,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
+import com.voyagecraft.auth_service.dto.AdminCreateRequest;
 import com.voyagecraft.auth_service.dto.AuthResponse;
 import com.voyagecraft.auth_service.dto.LoginRequest;
 import com.voyagecraft.auth_service.dto.RegisterRequest;
@@ -75,5 +76,23 @@ public class AuthController {
         user.setPassword(null);
 
         return ResponseEntity.ok(user);
+    }
+
+    // ============================
+    // BOOTSTRAP ADMIN
+    // ============================
+
+    @PostMapping("/bootstrap-admin")
+    public ResponseEntity<User> createAdmin(
+            @Valid @RequestBody AdminCreateRequest request) {
+
+        User admin = authService.createAdmin(request);
+
+        // Never return password
+        admin.setPassword(null);
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(admin);
     }
 }

@@ -5,6 +5,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.voyagecraft.auth_service.dto.AdminCreateRequest;
 import com.voyagecraft.auth_service.dto.AuthResponse;
 import com.voyagecraft.auth_service.dto.LoginRequest;
 import com.voyagecraft.auth_service.dto.RegisterRequest;
@@ -30,7 +31,7 @@ public class AuthService {
     }
 
     // ============================
-    // REGISTER
+    // REGISTER CUSTOMER
     // ============================
 
     @Transactional
@@ -81,12 +82,73 @@ public class AuthService {
                 request.getPhone()
         );
 
-        // Every newly registered user is a customer
+        // Normal registration always creates CUSTOMER
         user.setRole("CUSTOMER");
 
         user.setEnabled(true);
 
         return userRepository.save(user);
+    }
+
+    // ============================
+    // CREATE ADMIN
+    // ============================
+
+    @Transactional
+    public User createAdmin(AdminCreateRequest request) {
+
+        // Check duplicate email
+        if (userRepository.existsByEmail(
+                request.getEmail().toLowerCase().trim())) {
+
+            throw new RuntimeException(
+                    "Email is already registered"
+            );
+        }
+
+        // Check duplicate phone
+        if (userRepository.existsByPhone(
+                request.getPhone())) {
+
+            throw new RuntimeException(
+                    "Phone number is already registered"
+            );
+        }
+
+        User admin = new User();
+
+        admin.setFirstName(
+                request.getFirstName()
+        );
+
+        admin.setLastName(
+                request.getLastName()
+        );
+
+        admin.setEmail(
+                request.getEmail()
+                        .toLowerCase()
+                        .trim()
+        );
+
+        // Encrypt admin password
+        admin.setPassword(
+                passwordEncoder.encode(
+                        request.getPassword()
+                )
+        );
+
+        admin.setPhone(
+                request.getPhone()
+        );
+
+        // IMPORTANT:
+        // This account is explicitly created as ADMIN.
+        admin.setRole("ADMIN");
+
+        admin.setEnabled(true);
+
+        return userRepository.save(admin);
     }
 
     // ============================
