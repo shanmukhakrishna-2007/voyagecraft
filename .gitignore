@@ -1,25 +1,25 @@
-# Frontend
+﻿# Frontend
+node_modules/
 frontend/node_modules/
 frontend/dist/
-npm-debug.log*
+frontend/.vite/
+frontend/.tsupgrader/
 
-# Java / Maven
+# Backend (Maven / Java)
 **/target/
-*.class
+*.jar
+*.war
+*.log
+logs/
 
-# IDE
-.vscode/
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# IDE & OS
 .idea/
 *.iml
-
-# Environment / secrets
-.env
-.env.*
-!.env.example
-
-# Logs
-*.log
-
-# OS
+.vscode/
 .DS_Store
 Thumbs.db
