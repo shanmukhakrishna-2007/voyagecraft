@@ -191,7 +191,7 @@ npm run dev   # http://localhost:5173
 | Contributor | GitHub | Role |
 | --- | --- | --- |
 | **Maddali Shanmukha Krishna** | [@shanmukhakrishna-2007](https://github.com/shanmukhakrishna-2007) | Lead Developer & System Architect |
-| **Bhimavarapu Varshith Reddy** | @2400031215-VarshithReddy(https:/github.com/2400031215-VarshitReddy) | UI/UX Designer & QA Tester |
-| **Maniteja Naga Sai** | @2400031376(https:/github.com/2400031376) | Team Lead, Designer & QA Tester |
+| **Bhimavarapu Varshith Reddy** | [@2400031215-VarshithReddy](https:/github.com/2400031215-VarshitReddy) | UI/UX Designer & QA Tester |
+| **Maniteja Naga Sai** | [@2400031376](https:/github.com/2400031376) | Team Lead, Designer & QA Tester |
 
 ---
