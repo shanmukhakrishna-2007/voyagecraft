@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Plus, Trash2, Upload, Image as ImageIcon, Eye, X, MapPin, Package } from 'lucide-react';
+import { Plus, Trash2, Upload, Image as ImageIcon, Eye, X, MapPin, Package, Pencil } from 'lucide-react';
 import client, { getApiErrorMessage } from '../../shared/api/client';
 import StatusPill from '../portal/components/StatusPill';
 
@@ -37,22 +37,31 @@ const EMPTY_FORM = {
   maxCapacity: 20,
 };
 
+const EMPTY_LEG = {
+  legOrder: 1,
+  inventoryId: '',
+  inventoryType: 'AIRWAY',
+  legTitle: '',
+  placeName: '',
+  placeImageUrl: '',
+  notes: '',
+};
+
 export function AdminPackagesPage() {
   const [packages, setPackages] = useState([]);
   const [inventory, setInventory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
   const [previewPkg, setPreviewPkg] = useState(null);
 
   const [form, setForm] = useState(EMPTY_FORM);
-  const [placeGallery, setPlaceGallery] = useState([
-    { placeName: '', imageUrl: '', caption: '' },
-  ]);
-  const [legs, setLegs] = useState([
-    { legOrder: 1, inventoryId: '', inventoryType: 'AIRWAY', legTitle: '', placeName: '', placeImageUrl: '', notes: '' },
-  ]);
+  const [placeGallery, setPlaceGallery] = useState([{ placeName: '', imageUrl: '', caption: '' }]);
+  const [legs, setLegs] = useState([EMPTY_LEG]);
 
   const loadData = async () => {
     setLoading(true);
@@ -76,6 +85,86 @@ export function AdminPackagesPage() {
     loadData();
   }, []);
 
+  const resetForm = () => {
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setPlaceGallery([{ placeName: '', imageUrl: '', caption: '' }]);
+    setLegs([EMPTY_LEG]);
+    setShowForm(false);
+  };
+
+  const handleStartCreate = () => {
+    setError('');
+    setSuccess('');
+    if (showForm && !editingId) {
+      resetForm();
+      return;
+    }
+    setEditingId(null);
+    setForm(EMPTY_FORM);
+    setPlaceGallery([{ placeName: '', imageUrl: '', caption: '' }]);
+    setLegs([EMPTY_LEG]);
+    setShowForm(true);
+  };
+
+  const handleStartEdit = (pkg) => {
+    setError('');
+    setSuccess('');
+    setEditingId(pkg.id);
+    setForm({
+      title: pkg.title || '',
+      slug: pkg.slug || '',
+      destination: pkg.destination || '',
+      summary: pkg.summary || '',
+      coverImageUrl: pkg.coverImageUrl || '',
+      durationDays: pkg.durationDays || 3,
+      basePrice: pkg.basePrice || 12000,
+      discountPct: pkg.discountPct ?? 0,
+      maxCapacity: pkg.maxCapacity || 20,
+    });
+    setPlaceGallery(
+      pkg.placeGallery?.length
+        ? pkg.placeGallery.map((p) => ({
+            placeName: p.placeName || '',
+            imageUrl: p.imageUrl || '',
+            caption: p.caption || '',
+          }))
+        : [{ placeName: '', imageUrl: '', caption: '' }]
+    );
+    setLegs(
+      pkg.legs?.length
+        ? pkg.legs.map((l, idx) => ({
+            legOrder: l.legOrder || idx + 1,
+            inventoryId: l.inventoryId || '',
+            inventoryType: l.inventoryType || 'AIRWAY',
+            legTitle: l.legTitle || '',
+            placeName: l.placeName || '',
+            placeImageUrl: l.placeImageUrl || '',
+            notes: l.notes || '',
+          }))
+        : [EMPTY_LEG]
+    );
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDelete = async (pkg) => {
+    if (!window.confirm(`Delete package "${pkg.title}" permanently?`)) return;
+    setError('');
+    setSuccess('');
+    setDeletingId(pkg.id);
+    try {
+      await client.delete(`/api/packages/${pkg.id}`);
+      if (editingId === pkg.id) resetForm();
+      setSuccess(`Deleted package "${pkg.title}".`);
+      await loadData();
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleTitleChange = (val) => {
     const autoSlug = val
       .toLowerCase()
@@ -84,7 +173,7 @@ export function AdminPackagesPage() {
     setForm((prev) => ({
       ...prev,
       title: val,
-      slug: prev.slug ? prev.slug : autoSlug,
+      slug: editingId ? prev.slug : prev.slug || autoSlug,
     }));
   };
 
@@ -138,9 +227,10 @@ export function AdminPackagesPage() {
     );
   };
 
-  const handleCreate = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setSuccess('');
     const validLegs = legs.filter((l) => l.inventoryId && l.legTitle.trim());
     if (validLegs.length === 0) {
       setError('Add at least one valid inventory leg to this package.');
@@ -179,11 +269,15 @@ export function AdminPackagesPage() {
         })),
       };
 
-      await client.post('/api/packages', payload);
-      setForm(EMPTY_FORM);
-      setPlaceGallery([{ placeName: '', imageUrl: '', caption: '' }]);
-      setLegs([{ legOrder: 1, inventoryId: '', inventoryType: 'AIRWAY', legTitle: '', placeName: '', placeImageUrl: '', notes: '' }]);
-      setShowForm(false);
+      if (editingId) {
+        await client.put(`/api/packages/${editingId}`, payload);
+        setSuccess(`Updated package "${payload.title}".`);
+      } else {
+        await client.post('/api/packages', payload);
+        setSuccess(`Created package "${payload.title}".`);
+      }
+
+      resetForm();
       await loadData();
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -198,16 +292,16 @@ export function AdminPackagesPage() {
         <div>
           <h1 className="font-['Sora'] text-2xl font-bold text-slate-900">Curated Packages</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Create multi-modal travel bundles with cover photos and place-by-place galleries.
+            Create, edit, preview, and delete multi-modal travel bundles with cover photos and place galleries.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setShowForm((s) => !s)}
+          onClick={handleStartCreate}
           className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
         >
-          {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-          {showForm ? 'Close Form' : 'Create Package'}
+          {showForm && !editingId ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+          {showForm && !editingId ? 'Close Form' : 'Create Package'}
         </button>
       </div>
 
@@ -216,10 +310,24 @@ export function AdminPackagesPage() {
           {error}
         </div>
       )}
+      {success && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-700">
+          {success}
+        </div>
+      )}
 
-      {/* Create Package Form with Cover & Place Image Previews */}
+      {/* Create / Edit Package Form */}
       {showForm && (
-        <form onSubmit={handleCreate} className="vc-card rounded-2xl p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="vc-card rounded-2xl p-6 space-y-6">
+          <div className="flex items-center justify-between">
+            <h2 className="font-['Sora'] text-lg font-bold text-slate-900">
+              {editingId ? 'Edit Package' : 'Create New Package'}
+            </h2>
+            <button type="button" onClick={resetForm} className="p-1.5 rounded-full hover:bg-slate-100 text-slate-600">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Package Title *</label>
@@ -430,7 +538,7 @@ export function AdminPackagesPage() {
                 onClick={() =>
                   setLegs((prev) => [
                     ...prev,
-                    { legOrder: prev.length + 1, inventoryId: '', inventoryType: 'ACCOMMODATION', legTitle: '', placeName: '', placeImageUrl: '', notes: '' },
+                    { ...EMPTY_LEG, legOrder: prev.length + 1, inventoryType: 'ACCOMMODATION' },
                   ])
                 }
                 className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1"
@@ -509,7 +617,7 @@ export function AdminPackagesPage() {
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowForm(false)}
+              onClick={resetForm}
               className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold"
             >
               Cancel
@@ -519,13 +627,13 @@ export function AdminPackagesPage() {
               disabled={saving}
               className="px-6 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
             >
-              {saving ? 'Saving Package...' : 'Publish Package'}
+              {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Publish Package'}
             </button>
           </div>
         </form>
       )}
 
-      {/* Live Packages Grid/Table with Thumbnail Previews */}
+      {/* Live Packages Grid with Preview, Edit & Delete */}
       {loading ? (
         <p className="text-sm text-slate-500">Loading packages...</p>
       ) : packages.length === 0 ? (
@@ -566,20 +674,40 @@ export function AdminPackagesPage() {
                   </div>
                 </div>
 
-                <div className="px-4 py-3 border-t border-slate-200/70 flex items-center justify-between">
-                  <div>
-                    <span className="text-[11px] text-slate-500">Final Price</span>
-                    <p className="font-['Space_Grotesk'] text-lg font-bold text-slate-900">
-                      ₹{Number(pkg.finalPrice || 0).toLocaleString('en-IN')}
-                    </p>
+                <div className="px-4 py-3 border-t border-slate-200/70 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] text-slate-500">Final Price</span>
+                      <p className="font-['Space_Grotesk'] text-lg font-bold text-slate-900">
+                        ₹{Number(pkg.finalPrice || 0).toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewPkg(pkg)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> Preview
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPkg(pkg)}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
-                  >
-                    <Eye className="w-3.5 h-3.5" /> Preview Places
-                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleStartEdit(pkg)}
+                      className="flex-1 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === pkg.id}
+                      onClick={() => handleDelete(pkg)}
+                      className="flex-1 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold flex items-center justify-center gap-1 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> {deletingId === pkg.id ? 'Deleting...' : 'Delete'}
+                    </button>
+                  </div>
                 </div>
               </div>
             );

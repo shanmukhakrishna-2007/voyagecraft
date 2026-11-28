@@ -32,6 +32,24 @@ public class BookingController {
         return sagaService.executeBookingSaga(userId, email, request);
     }
 
+    @PostMapping("/verify-ticket")
+    public VerifyTicketResponse verifyTicket(
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Email", required = false) String email,
+            @RequestBody VerifyTicketRequest request) {
+        if (role == null || role.isBlank()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Authentication required"
+            );
+        }
+        if (!"ADMIN".equals(role) && !"SUPER_ADMIN".equals(role)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Admin or Super Admin role required"
+            );
+        }
+        return sagaService.verifyTicket(request, email);
+    }
+
     @PostMapping("/hold")
     @ResponseStatus(HttpStatus.CREATED)
     public SeatHoldResponse hold(@RequestHeader("X-User-Id") UUID userId,

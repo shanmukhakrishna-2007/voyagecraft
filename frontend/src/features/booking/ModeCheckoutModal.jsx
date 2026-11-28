@@ -14,6 +14,7 @@ export function ModeCheckoutModal({
   mode = 'AIRWAY',
   unitIds = [],
   seatLabels = [],
+  travelersCount,
   passengerGenders = [],
   familyBooking = false,
   tripType = 'ONE_WAY',
@@ -29,20 +30,33 @@ export function ModeCheckoutModal({
   const [holdId, setHoldId] = useState(null);
   const [holdExpiresAt, setHoldExpiresAt] = useState(null);
   const [lockedTotal, setLockedTotal] = useState(null);
-  const [seats, setSeats] = useState(Math.max(1, unitIds.length || 1));
-  const [name, setName] = useState(initialContact.name || user?.fullName || user?.name || '');
-  const [email, setEmail] = useState(initialContact.email || user?.email || '');
-  const [phone, setPhone] = useState(initialContact.phone || '');
-  const [passengerDetails, setPassengerDetails] = useState(
+
+  // Derived seats count and passengers list
+  const propSeats = travelersCount || (unitIds.length ? unitIds.length : 1);
+  const [overrideSeats, setOverrideSeats] = useState(null);
+  const seats = overrideSeats ?? propSeats;
+
+  const [customContact, setCustomContact] = useState({});
+  const name = customContact.name ?? (initialContact.name || user?.fullName || user?.name || '');
+  const email = customContact.email ?? (initialContact.email || user?.email || '');
+  const phone = customContact.phone ?? (initialContact.phone || '');
+
+  const setName = (val) => setCustomContact((prev) => ({ ...prev, name: val }));
+  const setEmail = (val) => setCustomContact((prev) => ({ ...prev, email: val }));
+  const setPhone = (val) => setCustomContact((prev) => ({ ...prev, phone: val }));
+
+  const [customPassengers, setCustomPassengers] = useState(null);
+  const passengerDetails = customPassengers ?? (
     initialPassengerDetails.length
       ? initialPassengerDetails
-      : [{
-        name: user?.fullName || user?.name || '',
-        age: '',
-        gender: passengerGenders[0] || '',
-        berthPreference: '',
-      }],
+      : Array.from({ length: seats }, (_, i) => ({
+          name: i === 0 ? (initialContact.name || user?.fullName || user?.name || '') : '',
+          age: '',
+          gender: passengerGenders[i] || '',
+          berthPreference: '',
+        }))
   );
+
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [instrument, setInstrument] = useState('');
   const [promoCode, setPromoCode] = useState('');
@@ -86,7 +100,10 @@ export function ModeCheckoutModal({
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const secs = String(secondsLeft % 60).padStart(2, '0');
   const seatCountOptions = unitIds.length ? [unitIds.length] : [1, 2, 3, 4, 5, 6];
-  const unitPrice = Number(item.effectivePrice ?? item.basePrice ?? item.price);
+  const unitPrice = Number(item.effectivePrice ?? item.basePrice ?? item.price ?? 0);
+  const surgePct = Number(item.surgePct || 0);
+  const demandBadge = item.demandBadge || (surgePct >= 20 ? 'SELLING_FAST' : surgePct >= 12 ? 'HIGH_DEMAND' : 'NORMAL');
+  const isSurging = surgePct > 0 || demandBadge !== 'NORMAL';
   const total = lockedTotal == null ? unitPrice * seats : Number(lockedTotal);
   const promoDiscount = promoValidation?.valid ? Number(promoValidation.discountAmount || 0) : 0;
   const payableBeforeCoins = Math.max(0, total - promoDiscount);
@@ -95,21 +112,27 @@ export function ModeCheckoutModal({
   const payableTotal = Math.max(0, payableBeforeCoins - coinRedemption);
 
   const updatePassenger = (index, key, value) => {
-    setPassengerDetails((current) => current.map((passenger, passengerIndex) => (
-      passengerIndex === index ? { ...passenger, [key]: value } : passenger
-    )));
+    setCustomPassengers((current) => {
+      const base = current || passengerDetails;
+      return base.map((passenger, passengerIndex) => (
+        passengerIndex === index ? { ...passenger, [key]: value } : passenger
+      ));
+    });
   };
 
   const changeSeatCount = (count) => {
-    setSeats(count);
-    setPassengerDetails((current) => Array.from({ length: count }, (_, index) => (
-      current[index] || {
-        name: '',
-        age: '',
-        gender: passengerGenders[index] || '',
-        berthPreference: '',
-      }
-    )));
+    setOverrideSeats(count);
+    setCustomPassengers((current) => {
+      const base = current || passengerDetails;
+      return Array.from({ length: count }, (_, index) => (
+        base[index] || {
+          name: '',
+          age: '',
+          gender: passengerGenders[index] || '',
+          berthPreference: '',
+        }
+      ));
+    });
   };
 
   const applyPromo = async () => {
@@ -156,6 +179,9 @@ export function ModeCheckoutModal({
     setPromoCode('');
     setPromoValidation(null);
     setCoinsToRedeem(0);
+    setOverrideSeats(null);
+    setCustomPassengers(null);
+    setCustomContact({});
     onClose();
   };
 
@@ -182,7 +208,7 @@ export function ModeCheckoutModal({
         passengerGenders: passengerDetails.map((passenger, index) => passenger.gender || passengerGenders[index] || ''),
         passengers: passengerDetails.map((passenger) => ({
           name: passenger.name.trim(),
-          age: passenger.age === '' ? null : Number(passenger.age),
+          age: passenger.age === '' || passenger.age == null ? null : Number(passenger.age),
           gender: passenger.gender || null,
           berthPreference: passenger.berthPreference || null,
         })),
@@ -248,10 +274,11 @@ export function ModeCheckoutModal({
         travelersCount: seats,
         paymentMethod,
         idempotencyKey,
+        simulatePaymentFailure: false,
         passengerGenders: passengerDetails.map((passenger, index) => passenger.gender || passengerGenders[index] || ''),
         passengers: passengerDetails.map((passenger) => ({
           name: passenger.name.trim(),
-          age: passenger.age === '' ? null : Number(passenger.age),
+          age: passenger.age === '' || passenger.age == null ? null : Number(passenger.age),
           gender: passenger.gender || null,
           berthPreference: passenger.berthPreference || null,
         })),
@@ -297,9 +324,25 @@ export function ModeCheckoutModal({
             </h2>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 font-['Space_Grotesk'] text-xs font-bold flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" /> {holdExpiresAt ? `${mins}:${secs}` : 'No hold'}
+          <div className="flex items-center gap-2">
+            {isSurging && (
+              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wide flex items-center gap-1 ${
+                demandBadge === 'SELLING_FAST'
+                  ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                  : 'bg-amber-100 text-amber-800 border border-amber-300'
+              }`}>
+                {demandBadge === 'SELLING_FAST' ? '🔥 Selling Fast +20%' : '⚡ High Demand +12%'}
+              </span>
+            )}
+            <span className={`px-3 py-1 rounded-full font-['Space_Grotesk'] text-xs font-bold flex items-center gap-1.5 transition ${
+              holdExpiresAt
+                ? secondsLeft <= 120
+                  ? 'bg-rose-100 text-rose-800 border border-rose-300 animate-pulse'
+                  : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                : 'bg-slate-100 text-slate-700 border border-slate-200'
+            }`}>
+              <Clock className="w-3.5 h-3.5" />
+              {holdExpiresAt ? `Seats held for ${mins}:${secs}` : '10m Hold'}
             </span>
             <button onClick={() => closeModal()} className="p-1.5 rounded-full hover:bg-slate-200/70 text-slate-500">
               <X className="w-4 h-4" />
@@ -307,24 +350,50 @@ export function ModeCheckoutModal({
           </div>
         </div>
 
-        {/* 3-Step Indicator */}
-        <div className="px-6 pt-4 flex items-center justify-between text-xs">
-          {['1. Seats', '2. Passenger', '3. Saga Pay'].map((label, idx) => {
-            const num = idx + 1;
-            const active = step >= num;
-            return (
-              <div key={label} className="flex items-center gap-1.5">
-                <span
-                  className={`w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center ${
-                    active ? 'bg-sky-600 text-white' : 'bg-slate-200 text-slate-500'
+        {/* 3-Step Saga Progress Indicator */}
+        <div className="px-6 pt-4 pb-2 border-b border-slate-100 bg-slate-50/50">
+          <div className="grid grid-cols-3 gap-2 text-xs">
+            {[
+              { num: 1, title: 'Reserve Lock', subtitle: 'Inventory Held' },
+              { num: 2, title: 'Passenger Info', subtitle: 'Traveler Details' },
+              { num: 3, title: 'Unified Payment', subtitle: 'Auto-Rollback Saga' },
+            ].map(({ num, title, subtitle }) => {
+              const active = step === num;
+              const completed = step > num;
+              return (
+                <div
+                  key={num}
+                  className={`flex flex-col p-2 rounded-xl transition ${
+                    active
+                      ? 'bg-sky-50 border border-sky-300 text-sky-950 shadow-xs'
+                      : completed
+                        ? 'bg-emerald-50/70 border border-emerald-200 text-emerald-950'
+                        : 'bg-white/60 border border-slate-200 text-slate-400'
                   }`}
                 >
-                  {step > num ? <CheckCircle2 className="w-3.5 h-3.5" /> : num}
-                </span>
-                <span className={active ? 'font-bold text-slate-900' : 'text-slate-400'}>{label}</span>
-              </div>
-            );
-          })}
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`w-4 h-4 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                        completed
+                          ? 'bg-emerald-600 text-white'
+                          : active
+                            ? 'bg-sky-600 text-white'
+                            : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {completed ? <CheckCircle2 className="w-3 h-3" /> : num}
+                    </span>
+                    <span className="font-bold text-[11px] truncate">{title}</span>
+                  </div>
+                  <span className={`text-[10px] pl-5 truncate ${
+                    active ? 'text-sky-700 font-semibold' : completed ? 'text-emerald-700' : 'text-slate-400'
+                  }`}>
+                    {subtitle}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         {/* Step Body */}
@@ -342,8 +411,9 @@ export function ModeCheckoutModal({
                   <span className="text-xs font-semibold text-slate-600">Seats:</span>
                   <select
                     value={seats}
+                    disabled={unitIds.length > 0}
                     onChange={(e) => changeSeatCount(Number(e.target.value))}
-                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-sm font-bold"
+                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-sm font-bold disabled:bg-slate-100"
                   >
                     {seatCountOptions.map((n) => (
                       <option key={n} value={n}>{n}</option>
@@ -352,14 +422,64 @@ export function ModeCheckoutModal({
                 </div>
               </div>
 
+              {/* Dynamic Demand / Surge Pricing Alert */}
+              {isSurging && (
+                <div className={`rounded-2xl border p-3 flex items-center justify-between text-xs ${
+                  demandBadge === 'SELLING_FAST'
+                    ? 'border-rose-200 bg-rose-50/70 text-rose-900'
+                    : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                }`}>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold">
+                      {demandBadge === 'SELLING_FAST' ? '🔥 Selling Fast (+20% Surge)' : '⚡ High Demand (+12% Surge)'}
+                    </span>
+                    <span className="text-[11px] opacity-80">Real-time inventory scarcity</span>
+                  </div>
+                  {item.basePrice && (
+                    <div className="text-right">
+                      <span className="text-slate-400 line-through text-[11px] mr-1.5">
+                        ₹{Number(item.basePrice).toLocaleString('en-IN')}
+                      </span>
+                      <span className="font-bold">
+                        +₹{(unitPrice - Number(item.basePrice)).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* List every selected seat/berth/cabin/room label in the checkout summary */}
+              {seatLabels.length > 0 && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-emerald-900">
+                      Selected Units / Seats ({seatLabels.length}):
+                    </p>
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-700 bg-emerald-200/60 px-2 py-0.5 rounded-full">
+                      Ready to hold
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {seatLabels.map((label, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-mono font-bold text-xs shadow-xs"
+                      >
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-between text-sm font-bold pt-2 border-t border-slate-200/70">
-                <span>Total Locked Fare</span>
+                <span>Estimated Locked Total ({seats} tickets)</span>
                 <span className="font-['Space_Grotesk'] text-xl text-sky-700">₹{total.toLocaleString('en-IN')}</span>
               </div>
 
               <button
                 onClick={() => setStep(2)}
-                className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md"
               >
                 Continue to Passenger Details <ArrowRight className="w-4 h-4" />
               </button>
@@ -368,10 +488,29 @@ export function ModeCheckoutModal({
 
           {step === 2 && (
             <div className="space-y-3.5">
+              {/* Selected seat summary bar */}
+              {seatLabels.length > 0 && (
+                <div className="flex items-center gap-2 overflow-x-auto py-1 text-xs">
+                  <span className="font-semibold text-slate-500 whitespace-nowrap">Seats:</span>
+                  {seatLabels.map((label, i) => (
+                    <span key={i} className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold font-mono text-[11px] whitespace-nowrap">
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {passengerDetails.map((passenger, index) => (
                   <div key={`passenger-${index + 1}`} className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                    <p className="text-xs font-bold text-slate-700">Passenger {index + 1}</p>
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold text-slate-700">Passenger {index + 1}</p>
+                      {seatLabels[index] && (
+                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-200">
+                          Seat: {seatLabels[index]}
+                        </span>
+                      )}
+                    </div>
                     <input
                       required
                       value={passenger.name}
@@ -400,21 +539,24 @@ export function ModeCheckoutModal({
                         <option value="OTHER">Other</option>
                       </select>
                     </div>
-                    <input
-                      value={passenger.berthPreference}
-                      onChange={(e) => updatePassenger(index, 'berthPreference', e.target.value)}
-                      placeholder="Berth preference (optional)"
-                      className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
-                    />
+                    {passenger.berthPreference !== undefined && (
+                      <input
+                        value={passenger.berthPreference}
+                        onChange={(e) => updatePassenger(index, 'berthPreference', e.target.value)}
+                        placeholder="Berth preference (optional)"
+                        className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
+                      />
+                    )}
                   </div>
                 ))}
               </div>
+
               <input
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Booking Contact Name"
-                className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
               />
               <input
                 required
@@ -422,15 +564,16 @@ export function ModeCheckoutModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email for E-Ticket"
-                className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
               />
               <input
                 required
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="Mobile Number (+91)"
-                className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
               />
+
               <div className="flex gap-2 pt-2">
                 <button onClick={() => setStep(1)} className="px-4 py-3 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs">
                   Back
@@ -438,9 +581,9 @@ export function ModeCheckoutModal({
                 <button
                   onClick={handleCreateSeatHold}
                   disabled={loading}
-                  className="flex-1 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                  className="flex-1 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-md"
                 >
-                  {loading ? 'Locking seats…' : 'Lock Seats & Continue'} <ArrowRight className="w-4 h-4" />
+                  {loading ? 'Locking seats…' : `Lock ${seats} Seat(s) & Continue`} <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
               {error && <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{error}</div>}
@@ -449,7 +592,45 @@ export function ModeCheckoutModal({
 
           {step === 3 && (
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-2">
+              {/* Live TTL Seat Hold Countdown Alert */}
+              <div className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs transition ${
+                secondsLeft <= 120
+                  ? 'border-rose-300 bg-rose-50 text-rose-900'
+                  : 'border-emerald-300 bg-emerald-50/80 text-emerald-950'
+              }`}>
+                <div className="flex items-center gap-2.5">
+                  <Clock className={`w-4 h-4 shrink-0 ${secondsLeft <= 120 ? 'text-rose-600 animate-pulse' : 'text-emerald-700'}`} />
+                  <div>
+                    <p className="font-bold">
+                      {secondsLeft <= 0 ? 'Seat hold expired!' : `Seats held for ${mins}:${secs}`}
+                    </p>
+                    <p className="text-[11px] opacity-80">
+                      {secondsLeft <= 120
+                        ? 'Expiring soon! Complete payment to secure your reservation.'
+                        : 'PostgreSQL row-lock active · Saga auto-rollback if abandoned'}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-mono font-bold text-xs px-2.5 py-1 rounded-lg bg-white/80 border border-slate-200">
+                  {mins}:{secs}
+                </span>
+              </div>
+
+              {/* Selected seat summary bar */}
+              {seatLabels.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs flex items-center justify-between">
+                  <span className="font-semibold text-slate-600">Reserved Units:</span>
+                  <div className="flex flex-wrap gap-1">
+                    {seatLabels.map((lbl, i) => (
+                      <span key={i} className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold font-mono text-[11px]">
+                        {lbl}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-4 gap-2">
                 {[
                   { id: 'UPI', label: 'UPI', icon: Smartphone },
                   { id: 'CARD', label: 'Card', icon: CreditCard },
@@ -460,7 +641,7 @@ export function ModeCheckoutModal({
                     key={m.id}
                     type="button"
                     onClick={() => setPaymentMethod(m.id)}
-                    className={`p-3 rounded-xl border flex flex-col items-center gap-1 text-xs font-bold transition ${
+                    className={`p-2.5 rounded-xl border flex flex-col items-center gap-1 text-xs font-bold transition ${
                       paymentMethod === m.id
                         ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
                         : 'bg-slate-50 text-slate-700 border-slate-200'
@@ -477,7 +658,7 @@ export function ModeCheckoutModal({
                   value={instrument}
                   onChange={(e) => setInstrument(e.target.value)}
                   placeholder="UPI ID (optional)"
-                  className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
                 />
               )}
               {paymentMethod === 'CARD' && (
@@ -487,7 +668,7 @@ export function ModeCheckoutModal({
                   value={instrument}
                   onChange={(e) => setInstrument(e.target.value.replace(/\D/g, '').slice(-4))}
                   placeholder="Card last four digits (optional)"
-                  className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
+                  className="w-full px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:outline-none focus:border-sky-500"
                 />
               )}
 
@@ -542,7 +723,7 @@ export function ModeCheckoutModal({
               </div>
 
               <div className="space-y-1 rounded-xl border border-slate-200 p-3 text-xs">
-                <div className="flex justify-between"><span>Fare</span><span>₹{total.toLocaleString('en-IN')}</span></div>
+                <div className="flex justify-between"><span>Locked Total ({seats} tickets)</span><span>₹{total.toLocaleString('en-IN')}</span></div>
                 {promoDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700"><span>Promo discount</span><span>−₹{promoDiscount.toLocaleString('en-IN')}</span></div>
                 )}

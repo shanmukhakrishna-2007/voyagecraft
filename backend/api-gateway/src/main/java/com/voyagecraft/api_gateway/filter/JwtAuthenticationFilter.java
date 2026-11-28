@@ -103,6 +103,10 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
             exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
             return exchange.getResponse().setComplete();
         }
+        if (path.startsWith("/api/bookings/verify-ticket") && !isPrivileged) {
+            exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+            return exchange.getResponse().setComplete();
+        }
         boolean verifiedReviewPost = HttpMethod.POST.equals(method)
                 && path.matches("/api/inventory/[^/]+/reviews");
         // Customers may submit reviews; all other inventory/package mutations are administrative.

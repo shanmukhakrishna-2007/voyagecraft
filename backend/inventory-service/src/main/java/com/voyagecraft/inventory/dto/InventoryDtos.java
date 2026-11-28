@@ -29,8 +29,24 @@ public class InventoryDtos {
             int totalUnits,
             int availableUnits,
             InventoryStatus status,
-            Map<String, Object> modeDetails
-    ) {}
+            Map<String, Object> modeDetails,
+            int surgePct,
+            String demandBadge,
+            String operationalStatus,
+            Integer delayMinutes,
+            String advisoryNote,
+            String metadataJson
+    ) {
+        public InventoryItemResponse(UUID id, InventoryType inventoryType, String title, String operatorName,
+                                     String origin, String destination, OffsetDateTime departureTime,
+                                     OffsetDateTime arrivalTime, BigDecimal basePrice, BigDecimal effectivePrice,
+                                     boolean surgeActive, int totalUnits, int availableUnits,
+                                     InventoryStatus status, Map<String, Object> modeDetails) {
+            this(id, inventoryType, title, operatorName, origin, destination, departureTime, arrivalTime,
+                    basePrice, effectivePrice, surgeActive, totalUnits, availableUnits, status, modeDetails,
+                    0, "NORMAL", "ON_TIME", null, null, null);
+        }
+    }
 
     public record InventoryUnitResponse(
             UUID id,
@@ -46,8 +62,19 @@ public class InventoryDtos {
             BigDecimal extraFee,
             GenderRestriction genderRestriction,
             OccupantGender occupantGender,
-            String adjacentUnitLabel
-    ) {}
+            String adjacentUnitLabel,
+            String coachCode,
+            boolean exitRow
+    ) {
+        public InventoryUnitResponse(UUID id, String unitLabel, String unitTier, BigDecimal priceMultiplier,
+                                     String status, String deck, Integer rowNumber, String colLetter,
+                                     String seatType, String coachClass, BigDecimal extraFee,
+                                     GenderRestriction genderRestriction, OccupantGender occupantGender,
+                                     String adjacentUnitLabel) {
+            this(id, unitLabel, unitTier, priceMultiplier, status, deck, rowNumber, colLetter, seatType,
+                    coachClass, extraFee, genderRestriction, occupantGender, adjacentUnitLabel, null, false);
+        }
+    }
 
     public record CreateInventoryRequest(
             @NotNull InventoryType inventoryType,
@@ -60,8 +87,18 @@ public class InventoryDtos {
             @NotNull BigDecimal basePrice,
             @Min(1) int totalUnits,
             Map<String, Object> modeDetails,
-            List<UnitInput> units
-    ) {}
+            List<UnitInput> units,
+            String layoutTemplate,
+            String metadataJson
+    ) {
+        public CreateInventoryRequest(InventoryType inventoryType, String title, String operatorName,
+                                      String origin, String destination, OffsetDateTime departureTime,
+                                      OffsetDateTime arrivalTime, BigDecimal basePrice, int totalUnits,
+                                      Map<String, Object> modeDetails, List<UnitInput> units) {
+            this(inventoryType, title, operatorName, origin, destination, departureTime, arrivalTime,
+                    basePrice, totalUnits, modeDetails, units, null, null);
+        }
+    }
 
     public record UnitInput(
             @NotBlank String unitLabel,
@@ -74,13 +111,28 @@ public class InventoryDtos {
             String coachClass,
             BigDecimal extraFee,
             GenderRestriction genderRestriction,
-            String adjacentUnitLabel
+            String adjacentUnitLabel,
+            String coachCode,
+            Boolean exitRow
     ) {
+        public UnitInput(String unitLabel, String unitTier, BigDecimal priceMultiplier, String deck,
+                         Integer rowNumber, String colLetter, String seatType, String coachClass,
+                         BigDecimal extraFee, GenderRestriction genderRestriction, String adjacentUnitLabel) {
+            this(unitLabel, unitTier, priceMultiplier, deck, rowNumber, colLetter, seatType, coachClass,
+                    extraFee, genderRestriction, adjacentUnitLabel, null, false);
+        }
+
         public UnitInput(String unitLabel, String unitTier, BigDecimal priceMultiplier) {
             this(unitLabel, unitTier, priceMultiplier, null, null, null, null, null,
-                    BigDecimal.ZERO, GenderRestriction.NONE, null);
+                    BigDecimal.ZERO, GenderRestriction.NONE, null, null, false);
         }
     }
+
+    public record UpdateOperationalStatusRequest(
+            String operationalStatus,
+            Integer delayMinutes,
+            String advisoryNote
+    ) {}
 
     public record ReserveRequest(
             @NotBlank String bookingReference,

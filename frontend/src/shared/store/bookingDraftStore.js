@@ -38,4 +38,9 @@ export const useBookingDraftStore = create((set) => ({
       draft: {},
     }),
 }));
+
+if (typeof window !== 'undefined') {
+  window.__draftStore = useBookingDraftStore;
+}
+
 export default useBookingDraftStore;

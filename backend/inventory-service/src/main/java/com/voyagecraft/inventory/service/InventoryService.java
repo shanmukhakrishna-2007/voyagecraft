@@ -5,6 +5,8 @@ import com.voyagecraft.inventory.entity.*;
 import com.voyagecraft.inventory.repository.InventoryItemRepository;
 import com.voyagecraft.inventory.repository.InventoryUnitRepository;
 import com.voyagecraft.inventory.repository.SeatLockRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,10 +18,10 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
@@ -30,6 +32,9 @@ public class InventoryService {
     private final InventoryUnitRepository unitRepo;
     private final SeatLockRepository lockRepo;
     private final InventorySseService sseService;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Value("${voyagecraft.inventory.lock-ttl-seconds:600}")
     private long lockTtlSeconds;
@@ -89,7 +94,8 @@ public class InventoryService {
                         u.getStatus() == UnitStatus.RESERVED ? "LOCKED" : u.getStatus().name(),
                         u.getDeck(), u.getRowNumber(), u.getColLetter(), u.getSeatType(),
                         u.getCoachClass(), u.getExtraFee(), u.getGenderRestriction(),
-                        u.getOccupantGender(), u.getAdjacentUnitLabel()
+                        u.getOccupantGender(), u.getAdjacentUnitLabel(),
+                        u.getCoachCode(), u.isExitRow()
                 ))
                 .toList();
     }
@@ -105,22 +111,89 @@ public class InventoryService {
         item.setDepartureTime(req.departureTime());
         item.setArrivalTime(req.arrivalTime());
         item.setBasePrice(req.basePrice());
+        if (req.metadataJson() != null && !req.metadataJson().isBlank()) {
+            item.setMetadataJson(req.metadataJson());
+        }
+
+        Map<String, Object> details = req.modeDetails() != null ? new HashMap<>(req.modeDetails()) : new HashMap<>();
+        if (req.layoutTemplate() != null && !req.layoutTemplate().isBlank()) {
+            details.put("layoutTemplate", req.layoutTemplate().trim());
+        }
+        item.setModeDetails(details);
+
         List<UnitInput> units = req.units();
         if (units == null || units.isEmpty()) {
             units = generateDefaultUnits(req);
         }
-        if (units.size() != req.totalUnits()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "totalUnits must match the number of supplied units");
-        }
-        item.setTotalUnits(units.size());
-        item.setAvailableUnits(units.size());
-        if (req.modeDetails() != null) item.setModeDetails(req.modeDetails());
+        int resolvedTotalUnits = (units != null && !units.isEmpty()) ? units.size() : Math.max(1, req.totalUnits());
+        item.setTotalUnits(resolvedTotalUnits);
+        item.setAvailableUnits(resolvedTotalUnits);
         item = itemRepo.save(item);
 
-        for (UnitInput input : units) {
-            unitRepo.save(createUnit(item, input));
+        if (units != null) {
+            for (UnitInput input : units) {
+                unitRepo.save(createUnit(item, input));
+            }
         }
         return toResponse(item);
+    }
+
+    @Transactional
+    public List<InventoryItemResponse> bulkCreate(List<CreateInventoryRequest> requests) {
+        List<InventoryItemResponse> created = new ArrayList<>();
+        for (CreateInventoryRequest req : requests) {
+            created.add(create(req));
+        }
+        return created;
+    }
+
+    @Transactional
+    public InventoryItemResponse updateOperationalStatus(UUID id, String operationalStatus, Integer delayMinutes, String advisoryNote) {
+        InventoryItem item = findItem(id);
+        if (operationalStatus != null && !operationalStatus.isBlank()) {
+            item.setOperationalStatus(operationalStatus.trim());
+        }
+        item.setDelayMinutes(delayMinutes);
+        item.setAdvisoryNote(advisoryNote);
+        item = itemRepo.save(item);
+
+        sseService.broadcastOperationalStatus(item.getId(), item.getOperationalStatus(), item.getDelayMinutes(), item.getAdvisoryNote());
+        return toResponse(item);
+    }
+
+    @Transactional
+    public InventoryItemResponse update(UUID id, CreateInventoryRequest req) {
+        InventoryItem item = findItem(id);
+        if (req.inventoryType() != null) item.setInventoryType(req.inventoryType());
+        if (req.title() != null && !req.title().isBlank()) item.setTitle(req.title().trim());
+        if (req.operatorName() != null && !req.operatorName().isBlank()) item.setOperatorName(req.operatorName().trim());
+        if (req.origin() != null) item.setOrigin(req.origin().trim());
+        if (req.destination() != null) item.setDestination(req.destination().trim());
+        if (req.departureTime() != null) item.setDepartureTime(req.departureTime());
+        if (req.arrivalTime() != null) item.setArrivalTime(req.arrivalTime());
+        if (req.basePrice() != null) item.setBasePrice(req.basePrice());
+        if (req.modeDetails() != null && !req.modeDetails().isEmpty()) item.setModeDetails(req.modeDetails());
+
+        if (req.totalUnits() > 0 && req.totalUnits() != item.getTotalUnits()) {
+            int bookedOrReserved = Math.max(0, item.getTotalUnits() - item.getAvailableUnits());
+            int newTotal = Math.max(req.totalUnits(), bookedOrReserved);
+            item.setTotalUnits(newTotal);
+            item.setAvailableUnits(Math.max(0, newTotal - bookedOrReserved));
+            item.setStatus(item.getAvailableUnits() == 0 ? InventoryStatus.SOLD_OUT : InventoryStatus.ACTIVE);
+        }
+
+        item = itemRepo.save(item);
+        sseService.broadcastCapacity(new CapacityEvent(item.getId(), item.getInventoryType(), item.getAvailableUnits(), item.getStatus()));
+        return toResponse(item);
+    }
+
+    @Transactional
+    public void delete(UUID id) {
+        InventoryItem item = findItem(id);
+        entityManager.createNativeQuery("DELETE FROM seat_locks WHERE inventory_id = :id").setParameter("id", id).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM reviews WHERE inventory_id = :id").setParameter("id", id).executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM inventory_units WHERE inventory_id = :id").setParameter("id", id).executeUpdate();
+        itemRepo.delete(item);
     }
 
     @Transactional
@@ -310,6 +383,7 @@ public class InventoryService {
             releaseInternal(lock, LockStatus.EXPIRED);
         }
     }
+
     @Transactional
     public List<InventoryItemResponse> bulkImportCsv(org.springframework.web.multipart.MultipartFile file) {
         List<InventoryItemResponse> created = new java.util.ArrayList<>();
@@ -384,6 +458,10 @@ public class InventoryService {
         unit.setColLetter(input.colLetter());
         unit.setSeatType(input.seatType());
         unit.setCoachClass(input.coachClass());
+        unit.setCoachCode(input.coachCode());
+        if (input.exitRow() != null) {
+            unit.setExitRow(input.exitRow());
+        }
         unit.setExtraFee(input.extraFee());
         unit.setGenderRestriction(input.genderRestriction());
         unit.setAdjacentUnitLabel(input.adjacentUnitLabel());
@@ -391,74 +469,220 @@ public class InventoryService {
     }
 
     private List<UnitInput> generateDefaultUnits(CreateInventoryRequest req) {
-        List<UnitInput> units = new ArrayList<>(req.totalUnits());
+        int totalUnits = Math.max(1, req.totalUnits());
+        List<UnitInput> units = new ArrayList<>(totalUnits);
         Map<String, Object> details = req.modeDetails() != null ? req.modeDetails() : Map.of();
         String coachClass = detail(details, "coachClass", "");
+        String template = req.layoutTemplate() != null && !req.layoutTemplate().isBlank()
+                ? req.layoutTemplate().trim().toUpperCase(Locale.ROOT)
+                : detail(details, "layoutTemplate", "").toUpperCase(Locale.ROOT);
+
         switch (req.inventoryType()) {
             case AIRWAY -> {
-                String[] columns = {"A", "B", "C", "D", "E", "F"};
-                for (int index = 0; index < req.totalUnits(); index++) {
-                    int row = index / columns.length + 1;
-                    String column = columns[index % columns.length];
-                    String seatType = switch (column) {
-                        case "A", "F" -> "WINDOW";
-                        case "B", "E" -> "MIDDLE";
-                        default -> "AISLE";
-                    };
-                    units.add(new UnitInput(row + column, "STANDARD", BigDecimal.ONE,
-                            "MAIN", row, column, seatType,
-                            nonBlank(coachClass, "ECONOMY"), BigDecimal.ZERO, GenderRestriction.NONE, null));
+                if (template.contains("FIRST_1_1")) {
+                    String[] cols = {"A", "F"};
+                    for (int i = 0; i < totalUnits; i++) {
+                        int row = (i / 2) + 1;
+                        String col = cols[i % 2];
+                        units.add(new UnitInput(row + col, "FIRST", new BigDecimal("3.00"),
+                                "MAIN", row, col, "WINDOW", "FIRST", new BigDecimal("1500.00"),
+                                GenderRestriction.NONE, null, null, false));
+                    }
+                } else if (template.contains("BUSINESS_2_2")) {
+                    String[] cols = {"A", "C", "D", "F"};
+                    for (int i = 0; i < totalUnits; i++) {
+                        int row = (i / 4) + 1;
+                        String col = cols[i % 4];
+                        String seatType = (col.equals("A") || col.equals("F")) ? "WINDOW" : "AISLE";
+                        units.add(new UnitInput(row + col, "BUSINESS", new BigDecimal("1.80"),
+                                "MAIN", row, col, seatType, "BUSINESS", new BigDecimal("800.00"),
+                                GenderRestriction.NONE, null, null, false));
+                    }
+                } else {
+                    // Standard Economy 3-3 (A, B, C | D, E, F) with exit rows and premium front row
+                    String[] columns = {"A", "B", "C", "D", "E", "F"};
+                    int totalRows = (totalUnits + 5) / 6;
+                    int middleExitRow = Math.max(2, totalRows / 2);
+
+                    for (int index = 0; index < totalUnits; index++) {
+                        int row = index / columns.length + 1;
+                        String column = columns[index % columns.length];
+                        String seatType = switch (column) {
+                            case "A", "F" -> "WINDOW";
+                            case "B", "E" -> "MIDDLE";
+                            default -> "AISLE";
+                        };
+                        boolean isExit = (row == middleExitRow || (totalRows >= 10 && row == middleExitRow + 1));
+                        boolean isFrontRow = (row == 1);
+
+                        String tier = isFrontRow ? "PREMIUM_ECONOMY" : (isExit ? "EXTRA_LEGROOM" : "ECONOMY");
+                        BigDecimal multiplier = isFrontRow ? new BigDecimal("1.20") : BigDecimal.ONE;
+                        BigDecimal fee = isExit ? new BigDecimal("499.00") : (isFrontRow ? new BigDecimal("299.00") : BigDecimal.ZERO);
+
+                        units.add(new UnitInput(row + column, tier, multiplier,
+                                "MAIN", row, column, seatType,
+                                nonBlank(coachClass, "ECONOMY"), fee, GenderRestriction.NONE, null, null, isExit));
+                    }
                 }
             }
             case ROADWAY -> {
-                boolean seater = "SEATER_AC".equalsIgnoreCase(coachClass);
-                String resolvedClass = nonBlank(coachClass, "SLEEPER_AC");
-                String[][] positions = {{"L1", "L2"}, {"U1", "U2"}};
-                for (int index = 0; index < req.totalUnits(); index++) {
-                    int row = index / 4 + 1;
-                    String[] pair = positions[(index % 4) / 2];
-                    String label = pair[index % 2];
-                    String deck = label.startsWith("L") ? "LOWER_DECK" : "UPPER_DECK";
-                    String seatType = seater ? "SEATER" : (label.startsWith("L") ? "LOWER_BERTH" : "UPPER_BERTH");
-                    units.add(new UnitInput("R" + row + "-" + label, "STANDARD", BigDecimal.ONE,
-                            deck, row, label, seatType, resolvedClass, BigDecimal.ZERO,
-                            GenderRestriction.NONE, "R" + row + "-" + pair[0] + "<->R" + row + "-" + pair[1]));
+                boolean seater = "SEATER_2_2".equalsIgnoreCase(template) || "SEATER_AC".equalsIgnoreCase(coachClass);
+                boolean hybrid = "HYBRID".equalsIgnoreCase(template);
+
+                if (seater) {
+                    // AC Seater 2+2
+                    String[] cols = {"A", "B", "C", "D"};
+                    for (int index = 0; index < totalUnits; index++) {
+                        int row = (index / 4) + 1;
+                        String col = cols[index % 4];
+                        String seatType = (col.equals("A") || col.equals("D")) ? "WINDOW" : "AISLE";
+                        String pair = (col.equals("A") || col.equals("B"))
+                                ? "R" + row + "-A<->R" + row + "-B"
+                                : "R" + row + "-C<->R" + row + "-D";
+                        units.add(new UnitInput("R" + row + "-" + col, "STANDARD", BigDecimal.ONE,
+                                "MAIN", row, col, seatType, "SEATER_AC", BigDecimal.ZERO,
+                                GenderRestriction.NONE, pair, null, false));
+                    }
+                } else if (hybrid) {
+                    // Lower deck 2+2 seater chairs + Upper deck 2+1 sleeper berths
+                    int lowerCount = totalUnits / 2;
+                    String[] sCols = {"A", "B", "C", "D"};
+                    for (int index = 0; index < lowerCount; index++) {
+                        int row = (index / 4) + 1;
+                        String col = sCols[index % 4];
+                        String seatType = (col.equals("A") || col.equals("D")) ? "WINDOW" : "AISLE";
+                        String pair = (col.equals("A") || col.equals("B"))
+                                ? "R" + row + "-A<->R" + row + "-B"
+                                : "R" + row + "-C<->R" + row + "-D";
+                        units.add(new UnitInput("R" + row + "-" + col, "SEATER", BigDecimal.ONE,
+                                "LOWER_DECK", row, col, seatType, "HYBRID", BigDecimal.ZERO,
+                                GenderRestriction.NONE, pair, null, false));
+                    }
+                    int upperCount = totalUnits - lowerCount;
+                    for (int index = 0; index < upperCount; index++) {
+                        int row = (index / 3) + 1;
+                        int slot = (index % 3) + 1;
+                        String col = "U" + slot;
+                        String pair = slot <= 2 ? "R" + row + "-U1<->R" + row + "-U2" : null;
+                        units.add(new UnitInput("R" + row + "-" + col, "SLEEPER", new BigDecimal("1.25"),
+                                "UPPER_DECK", row, col, "UPPER_BERTH", "HYBRID", new BigDecimal("150.00"),
+                                GenderRestriction.NONE, pair, null, false));
+                    }
+                } else {
+                    // AC Sleeper Double-Decker 2+1 (Lower & Upper decks with horizontal sleeper capsules)
+                    for (int index = 0; index < totalUnits; index++) {
+                        int row = (index / 6) + 1;
+                        int slot = index % 6;
+                        if (slot < 3) {
+                            String col = "L" + (slot + 1);
+                            String pair = slot < 2 ? "R" + row + "-L1<->R" + row + "-L2" : null;
+                            units.add(new UnitInput("R" + row + "-" + col, "LOWER_SLEEPER", BigDecimal.ONE,
+                                    "LOWER_DECK", row, col, "LOWER_BERTH", "SLEEPER_AC", BigDecimal.ZERO,
+                                    GenderRestriction.NONE, pair, null, false));
+                        } else {
+                            String col = "U" + (slot - 2);
+                            String pair = slot < 5 ? "R" + row + "-U1<->R" + row + "-U2" : null;
+                            units.add(new UnitInput("R" + row + "-" + col, "UPPER_SLEEPER", new BigDecimal("1.05"),
+                                    "UPPER_DECK", row, col, "UPPER_BERTH", "SLEEPER_AC", BigDecimal.ZERO,
+                                    GenderRestriction.NONE, pair, null, false));
+                        }
+                    }
                 }
             }
             case RAILWAY -> {
-                String coach = detail(details, "coach", "S1");
-                String resolvedClass = nonBlank(coachClass, "SL");
-                String[] seatTypes = {"LOWER_BERTH", "MIDDLE_BERTH", "UPPER_BERTH", "SIDE_LOWER", "SIDE_UPPER"};
-                for (int index = 0; index < req.totalUnits(); index++) {
-                    int row = index / seatTypes.length + 1;
-                    String label = coach + "-" + row + seatTypes[index % seatTypes.length];
-                    units.add(new UnitInput(label, resolvedClass, BigDecimal.ONE, null, row,
-                            String.valueOf(index % seatTypes.length + 1), seatTypes[index % seatTypes.length],
-                            resolvedClass, BigDecimal.ZERO, GenderRestriction.NONE, null));
+                String cls = nonBlank(coachClass, "3A").toUpperCase(Locale.ROOT);
+                boolean isChairCar = cls.contains("CC") || cls.contains("EC") || cls.contains("EV") || cls.contains("2S") || cls.contains("VB");
+                if (isChairCar) {
+                    boolean exec = cls.contains("EC") || cls.contains("EV");
+                    String[] cols = exec ? new String[]{"A", "B", "C", "D"} : new String[]{"A", "B", "C", "D", "E"};
+                    String coachCode = exec ? "E1" : (cls.contains("VB") ? "V1" : "C1");
+                    for (int index = 0; index < totalUnits; index++) {
+                        int row = (index / cols.length) + 1;
+                        String col = cols[index % cols.length];
+                        String seatType = (col.equals("A") || col.equals(cols[cols.length - 1])) ? "WINDOW" : (col.equals("C") || col.equals("B") ? "AISLE" : "MIDDLE");
+                        units.add(new UnitInput(coachCode + "-" + row + col, cls, exec ? new BigDecimal("1.60") : BigDecimal.ONE,
+                                null, row, col, seatType, cls, BigDecimal.ZERO, GenderRestriction.NONE, null, coachCode, false));
+                    }
+                } else if ("2A".equalsIgnoreCase(cls)) {
+                    // 2AC 6-berth bays: LB, UB, LB, UB, SL, SU
+                    String[] bTypes = {"LOWER_BERTH", "UPPER_BERTH", "LOWER_BERTH", "UPPER_BERTH", "SIDE_LOWER", "SIDE_UPPER"};
+                    String coachCode = "A1";
+                    for (int index = 0; index < totalUnits; index++) {
+                        int bay = (index / 6) + 1;
+                        String type = bTypes[index % 6];
+                        units.add(new UnitInput(coachCode + "-" + (index + 1) + " " + type.replace("_BERTH", ""), "2A", new BigDecimal("1.80"),
+                                null, bay, String.valueOf((index % 6) + 1), type, "2A", BigDecimal.ZERO, GenderRestriction.NONE, null, coachCode, false));
+                    }
+                } else if ("1A".equalsIgnoreCase(cls)) {
+                    // 1AC First AC Cabins & Coupes
+                    String coachCode = "H1";
+                    for (int index = 0; index < totalUnits; index++) {
+                        int cabin = (index / 4) + 1;
+                        String type = (index % 2 == 0) ? "LOWER_BERTH" : "UPPER_BERTH";
+                        units.add(new UnitInput(coachCode + "-" + (index + 1) + " " + type.replace("_BERTH", ""), "1A", new BigDecimal("2.50"),
+                                null, cabin, String.valueOf((index % 4) + 1), type, "1A", BigDecimal.ZERO, GenderRestriction.NONE, null, coachCode, false));
+                    }
+                } else {
+                    // 3A, 3E, SL: 8-berth bays
+                    String[] bTypes = {"LOWER_BERTH", "MIDDLE_BERTH", "UPPER_BERTH", "LOWER_BERTH", "MIDDLE_BERTH", "UPPER_BERTH", "SIDE_LOWER", "SIDE_UPPER"};
+                    String coachCode = cls.contains("3A") ? "B1" : (cls.contains("3E") ? "M1" : "S1");
+                    for (int index = 0; index < totalUnits; index++) {
+                        int bay = (index / 8) + 1;
+                        String type = bTypes[index % 8];
+                        units.add(new UnitInput(coachCode + "-" + (index + 1) + " " + type.replace("_BERTH", ""), cls, BigDecimal.ONE,
+                                null, bay, String.valueOf((index % 8) + 1), type, cls, BigDecimal.ZERO, GenderRestriction.NONE, null, coachCode, false));
+                    }
                 }
             }
             case WATERWAY -> {
                 boolean ferry = "FERRY".equalsIgnoreCase(detail(details, "vesselType", ""));
-                String[] cabinTypes = {"INTERIOR_CABIN", "OCEANVIEW_CABIN", "BALCONY_CABIN", "SUITE"};
-                String[] seatTypes = {"WINDOW", "MIDDLE", "AISLE"};
-                for (int index = 0; index < req.totalUnits(); index++) {
-                    int row = index / 6 + 1;
-                    String column = String.valueOf(index % 6 + 1);
-                    String type = ferry ? seatTypes[index % seatTypes.length] : cabinTypes[index % cabinTypes.length];
-                    String deck = ferry ? "PROMENADE" : (index % 2 == 0 ? "OCEANVIEW" : "UPPER_DECK");
-                    units.add(new UnitInput((ferry ? "SEAT-" : "CABIN-") + (100 + index + 1),
-                            "STANDARD", BigDecimal.ONE, deck, row, column, type,
-                            ferry ? nonBlank(coachClass, "SEATER") : "CABIN",
-                            BigDecimal.ZERO, GenderRestriction.NONE, null));
+                if (ferry) {
+                    String[] seatTypes = {"WINDOW", "MIDDLE", "AISLE"};
+                    for (int index = 0; index < totalUnits; index++) {
+                        int row = (index / 6) + 1;
+                        String column = String.valueOf((index % 6) + 1);
+                        String deck = index < totalUnits / 2 ? "UPPER_AC_DECK" : "LOWER_DECK";
+                        units.add(new UnitInput("SEAT-" + (101 + index), "FERRY_SEAT", BigDecimal.ONE,
+                                deck, row, column, seatTypes[index % seatTypes.length], "FERRY",
+                                BigDecimal.ZERO, GenderRestriction.NONE, null, null, false));
+                    }
+                } else {
+                    // Cruise Ship: Executive Deck seats + Royal Cabin units + Balcony suites
+                    for (int index = 0; index < totalUnits; index++) {
+                        int slot = index % 4;
+                        String tier = switch (slot) {
+                            case 0 -> "ROYAL_CABIN";
+                            case 1 -> "BALCONY_SUITE";
+                            case 2 -> "OCEANVIEW_CABIN";
+                            default -> "EXECUTIVE_DECK";
+                        };
+                        BigDecimal multiplier = switch (slot) {
+                            case 0 -> new BigDecimal("2.50");
+                            case 1 -> new BigDecimal("1.80");
+                            case 2 -> new BigDecimal("1.30");
+                            default -> BigDecimal.ONE;
+                        };
+                        String deck = switch (slot) {
+                            case 0 -> "PROMENADE_DECK";
+                            case 1 -> "UPPER_DECK";
+                            default -> "OCEANVIEW_DECK";
+                        };
+                        units.add(new UnitInput("CABIN-" + (201 + index), tier, multiplier,
+                                deck, (index / 4) + 1, String.valueOf(slot + 1), tier, "CABIN",
+                                BigDecimal.ZERO, GenderRestriction.NONE, null, null, false));
+                    }
                 }
             }
             case ACCOMMODATION -> {
-                String[] roomTypes = {"KING_ROOM", "TWIN_ROOM"};
-                for (int index = 0; index < req.totalUnits(); index++) {
-                    units.add(new UnitInput(String.format(Locale.ROOT, "ROOM-%03d", index + 1),
-                            "STANDARD", BigDecimal.ONE, null, null, null,
-                            roomTypes[index % roomTypes.length], "ROOM",
-                            BigDecimal.ZERO, GenderRestriction.NONE, null));
+                // Hotels / Resorts: Deluxe, Suite, Villa room units
+                String[] categories = {"DELUXE_ROOM", "FAMILY_SUITE", "VILLA_SUITE", "KING_ROOM"};
+                BigDecimal[] mults = {BigDecimal.ONE, new BigDecimal("1.50"), new BigDecimal("2.20"), new BigDecimal("1.15")};
+                for (int index = 0; index < totalUnits; index++) {
+                    int catIdx = index % categories.length;
+                    units.add(new UnitInput(String.format(Locale.ROOT, "ROOM-%03d", index + 101),
+                            categories[catIdx], mults[catIdx], "FLOOR-" + ((index / 10) + 1), (index / 10) + 1,
+                            String.valueOf((index % 10) + 1), categories[catIdx], "ROOM",
+                            BigDecimal.ZERO, GenderRestriction.NONE, null, null, false));
                 }
             }
         }
@@ -515,19 +739,36 @@ public class InventoryService {
     }
 
     private InventoryItemResponse toResponse(InventoryItem i) {
-        double occupancy = i.getTotalUnits() > 0
-                ? (double) (i.getTotalUnits() - i.getAvailableUnits()) / i.getTotalUnits()
-                : 0.0;
-        boolean surgeActive = occupancy > 0.80;
+        int total = Math.max(1, i.getTotalUnits());
+        int available = Math.max(0, i.getAvailableUnits());
+        double availabilityRatio = (double) available / total;
+
+        int surgePct;
+        String demandBadge;
+        if (availabilityRatio <= 0.15) {
+            surgePct = 20;
+            demandBadge = "SELLING_FAST";
+        } else if (availabilityRatio <= 0.30) {
+            surgePct = 12;
+            demandBadge = "HIGH_DEMAND";
+        } else {
+            surgePct = 0;
+            demandBadge = "NORMAL";
+        }
+
+        boolean surgeActive = surgePct > 0;
         BigDecimal effectivePrice = surgeActive
-                ? i.getBasePrice().multiply(new BigDecimal("1.10")).setScale(2, java.math.RoundingMode.HALF_UP)
+                ? i.getBasePrice().multiply(BigDecimal.valueOf(1.0 + (surgePct / 100.0))).setScale(2, java.math.RoundingMode.HALF_UP)
                 : i.getBasePrice();
 
         return new InventoryItemResponse(
                 i.getId(), i.getInventoryType(), i.getTitle(), i.getOperatorName(),
                 i.getOrigin(), i.getDestination(), i.getDepartureTime(), i.getArrivalTime(),
                 i.getBasePrice(), effectivePrice, surgeActive,
-                i.getTotalUnits(), i.getAvailableUnits(), i.getStatus(), i.getModeDetails()
+                i.getTotalUnits(), i.getAvailableUnits(), i.getStatus(), i.getModeDetails(),
+                surgePct, demandBadge,
+                i.getOperationalStatus() != null ? i.getOperationalStatus() : "ON_TIME",
+                i.getDelayMinutes(), i.getAdvisoryNote(), i.getMetadataJson()
         );
     }
-    }
+}

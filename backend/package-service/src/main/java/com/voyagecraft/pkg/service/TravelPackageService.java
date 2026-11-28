@@ -59,14 +59,13 @@ public class TravelPackageService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Package slug already exists");
         }
         BigDecimal discount = req.discountPct() != null ? req.discountPct() : BigDecimal.ZERO;
-        BigDecimal multiplier = BigDecimal.ONE.subtract(discount.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP));
-        BigDecimal finalPrice = req.basePrice().multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal finalPrice = computeFinalPrice(req.basePrice(), discount);
 
         TravelPackage pkg = new TravelPackage();
-        pkg.setSlug(req.slug());
-        pkg.setTitle(req.title());
-        pkg.setDestination(req.destination());
-        pkg.setSummary(req.summary());
+        pkg.setSlug(req.slug().trim());
+        pkg.setTitle(req.title().trim());
+        pkg.setDestination(req.destination().trim());
+        pkg.setSummary(req.summary().trim());
         pkg.setCoverImageUrl(req.coverImageUrl());
         pkg.setGalleryImagesJson(writeGallery(req.placeGallery()));
         pkg.setDurationDays(req.durationDays());
@@ -83,19 +82,61 @@ public class TravelPackageService {
         }
         pkg = packageRepo.save(pkg);
 
-        for (LegInput li : req.legs()) {
-            PackageLeg leg = new PackageLeg();
-            leg.setTravelPackage(pkg);
-            leg.setLegOrder(li.legOrder());
-            leg.setInventoryId(li.inventoryId());
-            leg.setInventoryType(li.inventoryType());
-            leg.setLegTitle(li.legTitle());
-            leg.setPlaceName(li.placeName());
-            leg.setPlaceImageUrl(li.placeImageUrl());
-            leg.setNotes(li.notes());
-            legRepo.save(leg);
+        saveLegs(pkg, req.legs());
+        return toResponse(pkg, false);
+    }
+
+    @Transactional
+    public PackageResponse updatePackage(UUID id, CreatePackageRequest req) {
+        TravelPackage pkg = findPackage(id);
+        String newSlug = req.slug() != null ? req.slug().trim() : pkg.getSlug();
+        if (!newSlug.equalsIgnoreCase(pkg.getSlug()) && packageRepo.existsBySlug(newSlug)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Package slug already exists");
+        }
+
+        BigDecimal discount = req.discountPct() != null ? req.discountPct() : BigDecimal.ZERO;
+        BigDecimal finalPrice = computeFinalPrice(req.basePrice(), discount);
+
+        pkg.setSlug(newSlug);
+        pkg.setTitle(req.title().trim());
+        pkg.setDestination(req.destination().trim());
+        pkg.setSummary(req.summary().trim());
+        pkg.setCoverImageUrl(req.coverImageUrl());
+        pkg.setGalleryImagesJson(writeGallery(req.placeGallery()));
+        pkg.setDurationDays(req.durationDays());
+        pkg.setBasePrice(req.basePrice());
+        pkg.setDiscountPct(discount);
+        pkg.setFinalPrice(finalPrice);
+        pkg.setMaxCapacity(Math.max(req.maxCapacity(), pkg.getBookedCount()));
+
+        if (pkg.getBookedCount() >= pkg.getMaxCapacity()) {
+            pkg.setStatus(PackageStatus.SOLD_OUT);
+        } else {
+            pkg.setStatus(discount.compareTo(BigDecimal.ZERO) > 0 ? PackageStatus.SEASONAL_PROMO : PackageStatus.ACTIVE);
+        }
+
+        if (req.campaignId() != null) {
+            SeasonalCampaign campaign = campaignRepo.findById(req.campaignId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Campaign not found"));
+            pkg.setCampaign(campaign);
+        }
+        pkg = packageRepo.save(pkg);
+
+        if (req.legs() != null && !req.legs().isEmpty()) {
+            List<PackageLeg> oldLegs = legRepo.findByTravelPackageIdOrderByLegOrderAsc(pkg.getId());
+            legRepo.deleteAll(oldLegs);
+            legRepo.flush();
+            saveLegs(pkg, req.legs());
         }
         return toResponse(pkg, false);
+    }
+
+    @Transactional
+    public void deletePackage(UUID id) {
+        TravelPackage pkg = findPackage(id);
+        List<PackageLeg> legs = legRepo.findByTravelPackageIdOrderByLegOrderAsc(pkg.getId());
+        legRepo.deleteAll(legs);
+        packageRepo.delete(pkg);
     }
 
     @Transactional
@@ -119,6 +160,28 @@ public class TravelPackageService {
             pkg.setStatus(PackageStatus.ACTIVE);
         }
         packageRepo.save(pkg);
+    }
+
+    private BigDecimal computeFinalPrice(BigDecimal basePrice, BigDecimal discountPct) {
+        BigDecimal multiplier = BigDecimal.ONE.subtract(
+                discountPct.divide(BigDecimal.valueOf(100), 4, RoundingMode.HALF_UP)
+        );
+        return basePrice.multiply(multiplier).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private void saveLegs(TravelPackage pkg, List<LegInput> legInputs) {
+        for (LegInput li : legInputs) {
+            PackageLeg leg = new PackageLeg();
+            leg.setTravelPackage(pkg);
+            leg.setLegOrder(li.legOrder());
+            leg.setInventoryId(li.inventoryId());
+            leg.setInventoryType(li.inventoryType());
+            leg.setLegTitle(li.legTitle());
+            leg.setPlaceName(li.placeName());
+            leg.setPlaceImageUrl(li.placeImageUrl());
+            leg.setNotes(li.notes());
+            legRepo.save(leg);
+        }
     }
 
     private TravelPackage findPackage(UUID id) {

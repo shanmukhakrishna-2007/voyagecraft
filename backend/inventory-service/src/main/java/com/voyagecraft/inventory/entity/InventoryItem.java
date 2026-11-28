@@ -61,6 +61,18 @@ public class InventoryItem {
     @Column(nullable = false, length = 20)
     private InventoryStatus status = InventoryStatus.ACTIVE;
 
+    @Column(name = "operational_status", length = 30)
+    private String operationalStatus = "ON_TIME";
+
+    @Column(name = "delay_minutes")
+    private Integer delayMinutes;
+
+    @Column(name = "advisory_note", columnDefinition = "text")
+    private String advisoryNote;
+
+    @Column(name = "metadata_json", columnDefinition = "text")
+    private String metadataJson;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
@@ -91,5 +103,13 @@ public class InventoryItem {
     public void setModeDetails(Map<String, Object> modeDetails) { this.modeDetails = modeDetails; }
     public InventoryStatus getStatus() { return status; }
     public void setStatus(InventoryStatus status) { this.status = status; }
+    public String getOperationalStatus() { return operationalStatus != null ? operationalStatus : "ON_TIME"; }
+    public void setOperationalStatus(String operationalStatus) { this.operationalStatus = operationalStatus; }
+    public Integer getDelayMinutes() { return delayMinutes; }
+    public void setDelayMinutes(Integer delayMinutes) { this.delayMinutes = delayMinutes; }
+    public String getAdvisoryNote() { return advisoryNote; }
+    public void setAdvisoryNote(String advisoryNote) { this.advisoryNote = advisoryNote; }
+    public String getMetadataJson() { return metadataJson; }
+    public void setMetadataJson(String metadataJson) { this.metadataJson = metadataJson; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
 }

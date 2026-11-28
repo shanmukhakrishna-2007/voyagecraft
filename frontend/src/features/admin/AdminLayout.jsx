@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Boxes, Package, TicketCheck, GitBranch, CreditCard, UserRoundPlus,
-  Tag, LifeBuoy, MessageSquare, BarChart3, Search, LogOut, Activity
+  Tag, LifeBuoy, MessageSquare, BarChart3, Search, LogOut, Activity, QrCode
 } from 'lucide-react';
 import useAuthStore from '../../shared/store/authStore';
 
 const NAV_ITEMS = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/inventory', label: 'Inventory', icon: Boxes },
+  { to: '/verify', label: 'Gate QR Scanner', icon: QrCode },
   { to: '/admin/packages', label: 'Packages', icon: Package },
   { to: '/admin/bookings', label: 'Bookings', icon: TicketCheck },
   { to: '/admin/assisted-booking', label: 'Assisted Booking', icon: UserRoundPlus },

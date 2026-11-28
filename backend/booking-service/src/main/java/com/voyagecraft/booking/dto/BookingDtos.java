@@ -162,6 +162,28 @@ public class BookingDtos {
             String supportNote
     ) {}
 
+    public record VerifyTicketRequest(
+            String pnr,
+            UUID bookingId,
+            String qrData
+    ) {}
+
+    public record VerifyTicketResponse(
+            boolean valid,
+            String verdict,
+            String message,
+            String pnr,
+            UUID bookingId,
+            String mode,
+            List<String> passengerNames,
+            List<String> seats,
+            String origin,
+            String destination,
+            OffsetDateTime departureTime,
+            OffsetDateTime checkedInAt,
+            String checkedInBy
+    ) {}
+
     public record BookingResponse(
             UUID id,
             String bookingReference,
@@ -190,8 +212,26 @@ public class BookingDtos {
             BigDecimal refundAmount,
             String notificationError,
             List<BookingLegView> legs,
-            List<SagaEventView> sagaTrail
-    ) {}
+            List<SagaEventView> sagaTrail,
+            OffsetDateTime checkedInAt,
+            String checkedInBy
+    ) {
+        public BookingResponse(UUID id, String bookingReference, UUID userId, BookingType bookingType,
+                               UUID packageId, int travelersCount, BigDecimal totalAmount, BigDecimal paidAmount,
+                               String currency, BookingStatus status, OffsetDateTime lockExpiresAt,
+                               OffsetDateTime createdAt, String customerName, String customerEmail,
+                               String customerPhone, String bookedByRole, UUID bookedByAdminId,
+                               String bookedByAdminEmail, String supportNote, String selectedSeatsJson,
+                               String seatPreferencesJson, UUID itineraryGroupId, TripType tripType,
+                               BigDecimal cancellationFee, BigDecimal refundAmount, String notificationError,
+                               List<BookingLegView> legs, List<SagaEventView> sagaTrail) {
+            this(id, bookingReference, userId, bookingType, packageId, travelersCount, totalAmount,
+                    paidAmount, currency, status, lockExpiresAt, createdAt, customerName, customerEmail,
+                    customerPhone, bookedByRole, bookedByAdminId, bookedByAdminEmail, supportNote,
+                    selectedSeatsJson, seatPreferencesJson, itineraryGroupId, tripType, cancellationFee,
+                    refundAmount, notificationError, legs, sagaTrail, null, null);
+        }
+    }
 
     public record BookingLegView(
             UUID id,

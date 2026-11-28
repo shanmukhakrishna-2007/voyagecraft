@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import useAuthStore from './shared/store/authStore';
+import './shared/store/bookingDraftStore';
 
 // Landing & Auth
 import LandingPage from './features/landing/LandingPage';
@@ -57,6 +58,7 @@ import PackagesBookingPage from './features/packages/PackagesBookingPage';
 // Utility & Support Pages
 import PaymentsPage from './features/payment/PaymentsPage';
 import QRBoardingPassPage from './features/ticket/QRBoardingPassPage';
+import TicketVerifyPage from './features/ticket/TicketVerifyPage';
 import LiveMapTrackerPage from './features/tracking/LiveMapTrackerPage';
 import FareAlertsPage from './features/alerts/FareAlertsPage';
 import WishlistPage from './features/wishlist/WishlistPage';
@@ -183,10 +185,12 @@ export default function App() {
             <Route path="/notifications" element={<NotificationsPage />} />
           </Route>
 
-          {/* Admin Portal */}
+          {/* Admin Portal & Staff Gate Verification */}
           <Route element={<RoleGuard allowedRoles={['ADMIN', 'SUPER_ADMIN']} />}>
+            <Route path="/verify" element={<TicketVerifyPage />} />
             <Route path="/admin" element={<AdminLayout />}>
               <Route index element={<AdminDashboard />} />
+              <Route path="verify" element={<TicketVerifyPage />} />
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="assisted-booking" element={<AssistedBookingPage />} />
               <Route path="packages" element={<AdminPackagesPage />} />

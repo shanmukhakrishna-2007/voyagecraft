@@ -85,6 +85,12 @@ public class Booking {
     @Column(name = "refund_amount", precision = 10, scale = 2)
     private BigDecimal refundAmount;
 
+    @Column(name = "checked_in_at")
+    private OffsetDateTime checkedInAt;
+
+    @Column(name = "checked_in_by", length = 180)
+    private String checkedInBy;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
@@ -142,5 +148,9 @@ public class Booking {
     public void setCancellationFee(BigDecimal cancellationFee) { this.cancellationFee = cancellationFee; }
     public BigDecimal getRefundAmount() { return refundAmount; }
     public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
+    public OffsetDateTime getCheckedInAt() { return checkedInAt; }
+    public void setCheckedInAt(OffsetDateTime checkedInAt) { this.checkedInAt = checkedInAt; }
+    public String getCheckedInBy() { return checkedInBy; }
+    public void setCheckedInBy(String checkedInBy) { this.checkedInBy = checkedInBy; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
 }

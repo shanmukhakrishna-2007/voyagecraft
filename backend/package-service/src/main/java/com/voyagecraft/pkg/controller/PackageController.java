@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -39,6 +40,17 @@ public class PackageController {
     @ResponseStatus(HttpStatus.CREATED)
     public PackageResponse create(@Valid @RequestBody CreatePackageRequest request) {
         return packageService.createPackage(request);
+    }
+
+    @PutMapping("/{id}")
+    public PackageResponse update(@PathVariable UUID id, @Valid @RequestBody CreatePackageRequest request) {
+        return packageService.updatePackage(id, request);
+    }
+
+    @DeleteMapping("/{id}")
+    public Map<String, Object> delete(@PathVariable UUID id) {
+        packageService.deletePackage(id);
+        return Map.of("id", id, "deleted", true);
     }
 
     // Internal Saga endpoints called by booking-service

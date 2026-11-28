@@ -47,4 +47,21 @@ public class InventorySseService {
             }
         }
     }
+
+    public void broadcastOperationalStatus(UUID inventoryId, String operationalStatus, Integer delayMinutes, String advisoryNote) {
+        Map<String, Object> payload = new java.util.HashMap<>();
+        payload.put("inventoryId", inventoryId);
+        payload.put("operationalStatus", operationalStatus);
+        if (delayMinutes != null) payload.put("delayMinutes", delayMinutes);
+        if (advisoryNote != null) payload.put("advisoryNote", advisoryNote);
+        payload.put("timestamp", java.time.OffsetDateTime.now().toString());
+
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().name("operational-status-update").data(payload));
+            } catch (IOException ex) {
+                emitters.remove(emitter);
+            }
+        }
+    }
 }

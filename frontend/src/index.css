@@ -4,27 +4,65 @@
 :root {
   --mode: #0284C7;
 }
-[data-mode="airways"] { --mode: #0284C7; }
-[data-mode="railways"] { --mode: #059669; }
-[data-mode="roadways"] { --mode: #D97706; }
-[data-mode="waterways"] { --mode: #0891B2; }
-[data-mode="stays"] { --mode: #E11D48; }
-[data-mode="packages"] { --mode: #7C3AED; }
-[data-mode="ai"] { --mode: #7C3AED; }
 
+[data-mode="airways"] {
+  --mode: #0284C7;
+}
+
+[data-mode="railways"] {
+  --mode: #059669;
+}
+
+[data-mode="roadways"] {
+  --mode: #D97706;
+}
+
+[data-mode="waterways"] {
+  --mode: #0891B2;
+}
+
+[data-mode="stays"] {
+  --mode: #E11D48;
+}
+
+[data-mode="packages"] {
+  --mode: #7C3AED;
+}
+
+[data-mode="ai"] {
+  --mode: #7C3AED;
+}
+
+/* Soft ambient gradient canvas so transparent glass visibly refracts color */
 body {
-  background-color: #F4F7FB;
+  background-color: #eef3fb;
+  background-image:
+    radial-gradient(at 10% 14%, rgba(56, 189, 248, 0.24) 0px, transparent 48%),
+    radial-gradient(at 88% 12%, rgba(167, 139, 250, 0.22) 0px, transparent 46%),
+    radial-gradient(at 82% 86%, rgba(16, 185, 129, 0.18) 0px, transparent 50%),
+    radial-gradient(at 14% 84%, rgba(244, 114, 182, 0.18) 0px, transparent 48%);
+  background-attachment: fixed;
   color: #0F172A;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-/* Apple-style Frosted Glass Card */
+/* Transparent Apple-style Frosted Glass Card */
 .vc-card {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: rgba(255, 255, 255, 0.48);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 12px 38px -8px rgba(15, 23, 42, 0.10),
+    inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.vc-card:hover {
+  background: rgba(255, 255, 255, 0.58);
+  box-shadow:
+    0 18px 44px -10px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 
 .mode-btn {
@@ -32,26 +70,41 @@ body {
   color: #FFFFFF !important;
   box-shadow: 0 8px 22px color-mix(in srgb, var(--mode) 32%, transparent);
 }
-.mode-text { color: var(--mode); }
-.mode-border { border-color: var(--mode); }
 
-/* Admin Command Center Portal */
-[data-portal="admin"] {
-  --portal: #059669;
-  --portal-bg: #F4F7FB;
-  --portal-card: rgba(255, 255, 255, 0.76);
+.mode-text {
+  color: var(--mode);
 }
 
-/* SuperAdmin Control Tower Portal */
+.mode-border {
+  border-color: var(--mode);
+}
+
+/* Admin Command Center Portal — Emerald Glass */
+[data-portal="admin"] {
+  --portal: #059669;
+  --portal-bg:
+    radial-gradient(at 12% 12%, rgba(16, 185, 129, 0.20) 0px, transparent 48%),
+    radial-gradient(at 88% 18%, rgba(56, 189, 248, 0.18) 0px, transparent 48%),
+    radial-gradient(at 78% 88%, rgba(167, 139, 250, 0.14) 0px, transparent 50%),
+    #eef4f8;
+  --portal-card: rgba(255, 255, 255, 0.52);
+}
+
+/* SuperAdmin Control Tower Portal — Rose Glass */
 [data-portal="superadmin"] {
   --portal: #E11D48;
-  --portal-bg: #F4F7FB;
-  --portal-card: rgba(255, 255, 255, 0.76);
+  --portal-bg:
+    radial-gradient(at 12% 12%, rgba(225, 29, 72, 0.16) 0px, transparent 48%),
+    radial-gradient(at 88% 16%, rgba(139, 92, 246, 0.18) 0px, transparent 48%),
+    radial-gradient(at 80% 88%, rgba(56, 189, 248, 0.15) 0px, transparent 50%),
+    #f3f2f9;
+  --portal-card: rgba(255, 255, 255, 0.52);
 }
 
 [data-portal] {
   min-height: 100vh;
   background: var(--portal-bg);
+  background-attachment: fixed;
   color: #334155;
 }
 
@@ -72,12 +125,12 @@ body {
 [data-portal] [class*="bg-[#0B0B0F]"],
 [data-portal] [class*="bg-[#0E141D]"] {
   background-color: var(--portal-card);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
 }
 
 [data-portal] [class*="border-white"] {
-  border-color: rgba(148, 163, 184, 0.24);
+  border-color: rgba(255, 255, 255, 0.65);
 }
 
 [data-portal] [class*="text-[#10B981]"],
@@ -96,11 +149,11 @@ body {
 
 [data-portal="admin"] [class~="bg-emerald-500/10"],
 [data-portal="admin"] [class~="bg-emerald-500/15"] {
-  background-color: rgba(5, 150, 105, 0.1);
+  background-color: rgba(5, 150, 105, 0.12);
 }
 
 [data-portal="admin"] [class*="border-emerald-500"] {
-  border-color: rgba(5, 150, 105, 0.28);
+  border-color: rgba(5, 150, 105, 0.30);
 }
 
 [data-portal="superadmin"] [class~="bg-red-500"] {
@@ -110,11 +163,11 @@ body {
 [data-portal="superadmin"] [class~="bg-red-500/10"],
 [data-portal="superadmin"] [class~="bg-red-500/15"],
 [data-portal="superadmin"] [class~="bg-red-500/20"] {
-  background-color: rgba(225, 29, 72, 0.1);
+  background-color: rgba(225, 29, 72, 0.12);
 }
 
 [data-portal="superadmin"] [class*="border-red-500"] {
-  border-color: rgba(225, 29, 72, 0.25);
+  border-color: rgba(225, 29, 72, 0.28);
 }
 
 [data-portal="superadmin"] [class*="text-[#EF4444]"],
@@ -130,7 +183,7 @@ body {
 [data-portal] input,
 [data-portal] select,
 [data-portal] textarea {
-  color: #334155;
+  color: #1E293B;
 }
 
 [data-portal] input::placeholder,
@@ -145,18 +198,21 @@ body {
 }
 
 [data-portal] aside {
-  background: rgba(255, 255, 255, 0.78);
-  border-color: rgba(148, 163, 184, 0.22);
-  box-shadow: 8px 0 32px rgba(15, 23, 42, 0.035);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background: rgba(255, 255, 255, 0.50);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow:
+    8px 0 32px rgba(15, 23, 42, 0.05),
+    inset -1px 0 0 rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
 }
 
 [data-portal] header {
-  background: rgba(244, 247, 251, 0.82);
-  border-color: rgba(148, 163, 184, 0.2);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  background: rgba(255, 255, 255, 0.52);
+  border-color: rgba(255, 255, 255, 0.70);
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
 }
 
 [data-portal] main {
@@ -164,11 +220,13 @@ body {
 }
 
 [data-portal] .portal-glass {
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.50);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    0 12px 36px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 [data-portal] .text-slate-200 {

@@ -986,7 +986,132 @@ public class BookingSagaService {
                 b.getBookedByRole(), b.getBookedByAdminId(), b.getBookedByAdminEmail(),
                 b.getSupportNote(), b.getSelectedSeatsJson(), b.getSeatPreferencesJson(),
                 b.getItineraryGroupId(), b.getTripType(), b.getCancellationFee(), b.getRefundAmount(),
-                notificationError, legs, trail
+                notificationError, legs, trail,
+                b.getCheckedInAt(), b.getCheckedInBy()
         );
+    }
+
+    @Transactional
+    public VerifyTicketResponse verifyTicket(VerifyTicketRequest req, String adminEmail) {
+        String pnr = req.pnr();
+        UUID bookingId = req.bookingId();
+        String qrData = req.qrData();
+
+        if (qrData != null && !qrData.isBlank()) {
+            String trimmed = qrData.trim();
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                try {
+                    com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(trimmed);
+                    if (node.hasNonNull("pnr")) pnr = node.get("pnr").asText();
+                    else if (node.hasNonNull("bookingReference")) pnr = node.get("bookingReference").asText();
+                    if (node.hasNonNull("bookingId")) {
+                        try { bookingId = UUID.fromString(node.get("bookingId").asText()); } catch (Exception ignored) {}
+                    }
+                } catch (Exception ignored) {}
+            } else if (trimmed.contains(":")) {
+                pnr = trimmed.split(":")[0].trim();
+            } else if (pnr == null || pnr.isBlank()) {
+                pnr = trimmed;
+            }
+        }
+
+        Booking booking = null;
+        if (bookingId != null) {
+            booking = bookingRepo.findById(bookingId).orElse(null);
+        }
+        if (booking == null && pnr != null && !pnr.isBlank()) {
+            booking = bookingRepo.findByBookingReferenceIgnoreCase(pnr.trim()).orElse(null);
+        }
+
+        if (booking == null) {
+            return new VerifyTicketResponse(false, "INVALID", "Ticket not found in VoyageCraft system",
+                    pnr, bookingId, null, List.of(), List.of(), null, null, null, null, null);
+        }
+
+        String mode = extractMode(booking);
+        List<String> passengers = extractPassengerNames(booking);
+        List<String> seats = extractSeatLabels(booking);
+        String origin = null;
+        String destination = null;
+        OffsetDateTime departureTime = null;
+
+        List<BookingLeg> legs = legRepo.findByBookingId(booking.getId());
+        if (!legs.isEmpty()) {
+            try {
+                InventoryItemView inv = inventoryClient.getInventoryItem(legs.get(0).getInventoryId());
+                if (inv != null) {
+                    origin = inv.origin();
+                    destination = inv.destination();
+                    departureTime = inv.departureTime();
+                    if (inv.inventoryType() != null) {
+                        mode = inv.inventoryType();
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (booking.getStatus() == BookingStatus.CANCELLED || booking.getStatus() == BookingStatus.FAILED) {
+            return new VerifyTicketResponse(false, "CANCELLED", "Ticket is cancelled: " + booking.getStatus(),
+                    booking.getBookingReference(), booking.getId(), mode, passengers, seats,
+                    origin, destination, departureTime, booking.getCheckedInAt(), booking.getCheckedInBy());
+        }
+
+        if (booking.getCheckedInAt() != null) {
+            return new VerifyTicketResponse(false, "ALREADY_USED", "Ticket already scanned at " + booking.getCheckedInAt(),
+                    booking.getBookingReference(), booking.getId(), mode, passengers, seats,
+                    origin, destination, departureTime, booking.getCheckedInAt(), booking.getCheckedInBy());
+        }
+
+        booking.setCheckedInAt(OffsetDateTime.now());
+        booking.setCheckedInBy(adminEmail != null && !adminEmail.isBlank() ? adminEmail : "ADMIN");
+        bookingRepo.save(booking);
+
+        return new VerifyTicketResponse(true, "VALID", "VALID BOARDING PASS",
+                booking.getBookingReference(), booking.getId(), mode, passengers, seats,
+                origin, destination, departureTime, booking.getCheckedInAt(), booking.getCheckedInBy());
+    }
+
+    private String extractMode(Booking b) {
+        if (b.getBookingType() == BookingType.CURATED_PACKAGE) return "PACKAGE";
+        List<BookingLeg> legs = legRepo.findByBookingId(b.getId());
+        if (!legs.isEmpty() && legs.get(0).getInventoryType() != null) {
+            return legs.get(0).getInventoryType();
+        }
+        return "TRAVEL";
+    }
+
+    private List<String> extractPassengerNames(Booking b) {
+        List<String> names = new ArrayList<>();
+        if (b.getSeatPreferencesJson() != null && !b.getSeatPreferencesJson().isBlank()) {
+            try {
+                com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(b.getSeatPreferencesJson());
+                if (node.has("passengers") && node.get("passengers").isArray()) {
+                    for (com.fasterxml.jackson.databind.JsonNode p : node.get("passengers")) {
+                        if (p.hasNonNull("name")) names.add(p.get("name").asText());
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        if (names.isEmpty() && b.getCustomerName() != null && !b.getCustomerName().isBlank()) {
+            names.add(b.getCustomerName());
+        }
+        return names;
+    }
+
+    private List<String> extractSeatLabels(Booking b) {
+        List<String> labels = new ArrayList<>();
+        if (b.getSelectedSeatsJson() != null && !b.getSelectedSeatsJson().isBlank()) {
+            try {
+                com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(b.getSelectedSeatsJson());
+                if (node.isArray()) {
+                    for (com.fasterxml.jackson.databind.JsonNode s : node) {
+                        if (s.hasNonNull("unitLabel")) labels.add(s.get("unitLabel").asText());
+                        else if (s.hasNonNull("seatLabel")) labels.add(s.get("seatLabel").asText());
+                        else if (s.hasNonNull("label")) labels.add(s.get("label").asText());
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return labels;
     }
 }

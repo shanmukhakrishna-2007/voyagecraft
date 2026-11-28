@@ -64,6 +64,34 @@ public class InventoryController {
         return inventoryService.create(request);
     }
 
+    @PostMapping("/bulk")
+    @ResponseStatus(HttpStatus.CREATED)
+    public List<InventoryItemResponse> bulkCreate(
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @Valid @RequestBody List<CreateInventoryRequest> requests) {
+        if (role == null || role.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        if (!"ADMIN".equals(role) && !"SUPER_ADMIN".equals(role)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin or Super Admin role required");
+        }
+        return inventoryService.bulkCreate(requests);
+    }
+
+    @PatchMapping("/{id}/operational-status")
+    public InventoryItemResponse updateOperationalStatus(
+            @PathVariable UUID id,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestBody UpdateOperationalStatusRequest req) {
+        if (role == null || role.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        if (!"ADMIN".equals(role) && !"SUPER_ADMIN".equals(role)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin or Super Admin role required");
+        }
+        return inventoryService.updateOperationalStatus(id, req.operationalStatus(), req.delayMinutes(), req.advisoryNote());
+    }
+
     @PostMapping(value = "/bulk-csv", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public List<InventoryItemResponse> bulkImportCsv(@RequestParam("file") MultipartFile file) {
