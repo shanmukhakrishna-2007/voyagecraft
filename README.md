@@ -157,5 +157,6 @@ This project is for educational and demonstration purposes.
 
 | Contributor | Role |
 |-------------|------|
-| **Maddali Shanmukha Krishna** ([@shanmukhakrishna-2007](https://github.com/shanmukhakrishna-2007)) | Project Lead & Full-Stack Architect |
-| **Bhimavarapu Varshith Reddy** ([@2400031215-VarshithReddy](https://github.com/2400031215-VarshithReddy)) | Contributor |
+| **Maddali Shanmukha Krishna** ([@shanmukhakrishna-2007](https://github.com/shanmukhakrishna-2007)) | Devoloper and Architect |
+| **Bhimavarapu Varshith Reddy** ([@2400031215-VarshithReddy](https://github.com/2400031215-VarshithReddy)) | Designer and Tester |
+| **Maniteja Naga Sai** ([@Maniteja_23}(https://github.com/Maniteja_23)) | Team Lead and Designer and Tester |
