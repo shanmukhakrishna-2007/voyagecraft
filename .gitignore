@@ -16,6 +16,10 @@ logs/
 .env
 .env.local
 .env.*.local
+*.pem
+*.key
+*.p12
+*.jks
 
 # IDE & OS
 .idea/
@@ -23,3 +27,9 @@ logs/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# OWASP Dependency Check reports
+**/dependency-check-report.*
+
+# npm audit reports
+audit-report.json

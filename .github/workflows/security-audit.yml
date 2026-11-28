@@ -1,0 +1,134 @@
+# GitHub Actions — Dependency Security Scanning
+#
+# Runs on every push/PR to main and weekly via cron.
+# Checks for known vulnerabilities in both frontend (npm) and
+# backend (Maven) dependencies.
+
+name: Security — Dependency Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Run weekly on Monday at 09:00 UTC
+    - cron: '0 9 * * 1'
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  # ─── Frontend npm audit ─────────────────────────────────────────
+  frontend-audit:
+    name: Frontend — npm audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run npm audit (production deps)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true
+
+      - name: Run npm audit (all deps)
+        run: |
+          echo "## 📋 Full npm audit report" >> $GITHUB_STEP_SUMMARY
+          npm audit --json | tee audit-report.json || true
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          cat audit-report.json >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: frontend/audit-report.json
+          retention-days: 30
+
+  # ─── Backend Maven dependency check ─────────────────────────────
+  backend-audit:
+    name: Backend — OWASP Dependency Check
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service:
+          - api-gateway
+          - auth-service
+          - inventory-service
+          - booking-service
+          - payment-service
+          - admin-service
+          - notification-service
+          - package-service
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'maven'
+
+      - name: Check for known vulnerabilities
+        working-directory: backend/${{ matrix.service }}
+        run: |
+          ./mvnw org.owasp:dependency-check-maven:check \
+            -DfailBuildOnCVSS=9 \
+            -DsuppressionFile=../../.github/owasp-suppressions.xml \
+            || true
+
+      - name: Upload OWASP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-report-${{ matrix.service }}
+          path: backend/${{ matrix.service }}/target/dependency-check-report.html
+          retention-days: 30
+
+  # ─── Secret scanning ────────────────────────────────────────────
+  secrets-scan:
+    name: Secrets — Credential Scanner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for hardcoded secrets
+        run: |
+          echo "## 🔑 Credential Scan Results" >> $GITHUB_STEP_SUMMARY
+          FOUND=0
+
+          # Check for common secret patterns
+          for PATTERN in "password=" "secret=" "api_key=" "apikey=" "token=" "PRIVATE_KEY"; do
+            RESULTS=$(grep -rn --include="*.properties" --include="*.yml" --include="*.yaml" --include="*.json" --include="*.js" --include="*.jsx" \
+              -i "$PATTERN" . \
+              --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=target \
+              --exclude=".env.example" --exclude="package-lock.json" \
+              | grep -v '\${' | grep -v 'changeme' | grep -v 'your_' | grep -v 'placeholder' \
+              || true)
+            if [ -n "$RESULTS" ]; then
+              echo "⚠️ Potential hardcoded $PATTERN found:" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "$RESULTS" >> $GITHUB_STEP_SUMMARY
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              FOUND=1
+            fi
+          done
+
+          if [ "$FOUND" = "0" ]; then
+            echo "✅ No hardcoded secrets detected." >> $GITHUB_STEP_SUMMARY
+          fi

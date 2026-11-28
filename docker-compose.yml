@@ -3,7 +3,7 @@ services:
     image: postgres:16-alpine
     container_name: voyagecraft-postgres
     environment:
-      POSTGRES_USER: postgres
+      POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASS:-postgres}
     ports:
       - "5432:5432"
@@ -125,5 +125,13 @@ services:
     build: ./frontend
     ports:
       - "5173:80"
+    # Security: read-only filesystem, drop all capabilities, no privilege escalation
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - api-gateway

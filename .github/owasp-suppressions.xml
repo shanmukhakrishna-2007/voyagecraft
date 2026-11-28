@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+    <!--
+        OWASP Dependency-Check suppression file.
+        Add entries here for false-positive CVEs after manual review.
+        Always include a comment explaining WHY the suppression is safe.
+
+        Example:
+        <suppress>
+            <notes>CVE-XXXX-YYYY: False positive - we don't use the affected feature.</notes>
+            <cve>CVE-XXXX-YYYY</cve>
+        </suppress>
+    -->
+</suppressions>
