@@ -3,7 +3,8 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft, Printer, ShieldCheck, Plane, Train, Bus, Anchor, Hotel,
-  AlertTriangle, Clock, MapPin, CheckCircle2, RefreshCw, ExternalLink, AlertCircle
+  AlertTriangle, Clock, MapPin, CheckCircle2, RefreshCw, ExternalLink,
+  AlertCircle, Compass, User, Tag
 } from 'lucide-react';
 import Navbar from '../../shared/components/Navbar';
 import Footer from '../../shared/components/Footer';
@@ -39,6 +40,85 @@ function formatTime(dateStr) {
   } catch {
     return dateStr;
   }
+}
+
+/**
+ * Normalizes any backend mode representation into one of the 5 canonical modes:
+ * 'AIRWAY', 'RAILWAY', 'ROADWAY', 'WATERWAY', 'STAY', or 'PACKAGE' / 'GENERAL'
+ */
+function normalizeMode(rawMode, booking, inventory) {
+  const candidates = [
+    rawMode,
+    booking?.mode,
+    booking?.inventoryType,
+    booking?.bookingType,
+    booking?.legs?.[0]?.inventoryType,
+    booking?.legs?.[0]?.mode,
+    inventory?.inventoryType,
+    inventory?.mode,
+  ]
+    .filter(Boolean)
+    .map((val) => String(val).trim().toUpperCase());
+
+  for (const c of candidates) {
+    if (['AIRWAY', 'AIRWAYS', 'FLIGHT', 'FLIGHTS', 'AIR', 'PLANE', 'AIRLINE', 'AIRLINES', 'AEROPLANE'].includes(c)) {
+      return 'AIRWAY';
+    }
+    if (['RAILWAY', 'RAILWAYS', 'TRAIN', 'TRAINS', 'RAIL', 'IRCTC', 'METRO'].includes(c)) {
+      return 'RAILWAY';
+    }
+    if (['ROADWAY', 'ROADWAYS', 'BUS', 'BUSES', 'ROAD', 'COACH', 'VOLVO'].includes(c)) {
+      return 'ROADWAY';
+    }
+    if (['WATERWAY', 'WATERWAYS', 'FERRY', 'FERRIES', 'CRUISE', 'CRUISES', 'BOAT', 'BOATS', 'SHIP', 'SHIPS', 'WATER'].includes(c)) {
+      return 'WATERWAY';
+    }
+    if ([
+      'STAY', 'STAYS', 'HOTEL', 'HOTELS', 'ACCOMMODATION', 'ACCOMMODATIONS',
+      'RESORT', 'RESORTS', 'ROOM', 'ROOMS', 'LODGING', 'HOMESTAY', 'VILLA', 'COTTAGE'
+    ].includes(c)) {
+      return 'STAY';
+    }
+    if (['PACKAGE', 'PACKAGES', 'CURATED_PACKAGE', 'MULTI_LEG', 'MULTI_CITY', 'TRIP_WALLET'].includes(c)) {
+      return 'PACKAGE';
+    }
+  }
+
+  // Fallback checks from seatPreferences or selectedSeats:
+  if (booking?.seatPreferencesJson) {
+    const prefStr = String(booking.seatPreferencesJson).toUpperCase();
+    if (
+      prefStr.includes('STAYOPTIONS') ||
+      prefStr.includes('CHECKIN') ||
+      prefStr.includes('CHECKOUT') ||
+      prefStr.includes('ROOMCOUNT') ||
+      prefStr.includes('MEALPLAN')
+    ) {
+      return 'STAY';
+    }
+    if (prefStr.includes('BERTHPREFERENCE')) {
+      return 'RAILWAY';
+    }
+  }
+
+  if (booking?.selectedSeatsJson) {
+    const seatStr = String(booking.selectedSeatsJson).toUpperCase();
+    if (
+      seatStr.includes('COTTAGE') ||
+      seatStr.includes('ROOM') ||
+      seatStr.includes('SUITE') ||
+      seatStr.includes('VILLA') ||
+      seatStr.includes('GARDEN') ||
+      seatStr.includes('DELUXE')
+    ) {
+      return 'STAY';
+    }
+    if (seatStr.includes('BERTH') || seatStr.includes('LOWER') || seatStr.includes('UPPER') || seatStr.includes('MIDDLE')) {
+      return 'RAILWAY';
+    }
+  }
+
+  return 'GENERAL';
 }
 
 export function QRBoardingPassPage() {
@@ -134,7 +214,7 @@ export function QRBoardingPassPage() {
     };
   }, [booking?.legs, legInventories]);
 
-  // Parse seats and passengers
+  // Parse seats and preferences
   const seats = useMemo(() => {
     const value = parseJson(booking?.selectedSeatsJson, []);
     return Array.isArray(value) ? value : [];
@@ -149,11 +229,12 @@ export function QRBoardingPassPage() {
   const seatLabels = seats.map((seat) => seat.unitLabel || seat.seatLabel || seat.label).filter(Boolean);
   const supportAssisted = booking?.bookedByRole === 'ADMIN';
 
-  // Determine primary mode
+  // Determine primary mode with comprehensive multi-attribute normalization
   const firstLeg = booking?.legs?.[0];
   const primaryInventory = firstLeg?.inventoryId ? legInventories[firstLeg.inventoryId] : null;
-  const primaryMode = (firstLeg?.inventoryType || primaryInventory?.inventoryType || 'AIRWAY').toUpperCase();
-  const isMultiLeg = (booking?.legs?.length || 0) > 1 || booking?.tripType === 'MULTI_CITY' || Boolean(booking?.packageId);
+  const rawMode = firstLeg?.inventoryType || primaryInventory?.inventoryType || booking?.inventoryType || booking?.mode;
+  const primaryMode = normalizeMode(rawMode, booking, primaryInventory);
+  const isMultiLeg = (booking?.legs?.length || 0) > 1 || booking?.tripType === 'MULTI_CITY' || Boolean(booking?.packageId) || primaryMode === 'PACKAGE';
 
   // Check connection alerts across all legs
   const disruptionLeg = booking?.legs?.reduce((acc, leg) => {
@@ -367,7 +448,7 @@ export function QRBoardingPassPage() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
                   {booking.legs.map((leg, idx) => {
                     const inv = legInventories[leg.inventoryId];
-                    const mode = (leg.inventoryType || inv?.inventoryType || 'LEG').toUpperCase();
+                    const mode = normalizeMode(leg.inventoryType || inv?.inventoryType, booking, inv);
                     const isDisrupted = inv && inv.operationalStatus && inv.operationalStatus !== 'ON_TIME';
 
                     return (
@@ -386,6 +467,7 @@ export function QRBoardingPassPage() {
                             {mode === 'ROADWAY' && <Bus className="w-3.5 h-3.5" />}
                             {mode === 'WATERWAY' && <Anchor className="w-3.5 h-3.5" />}
                             {mode === 'STAY' && <Hotel className="w-3.5 h-3.5" />}
+                            {mode === 'GENERAL' && <Compass className="w-3.5 h-3.5" />}
                             Leg {idx + 1}: {mode}
                           </span>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -408,7 +490,7 @@ export function QRBoardingPassPage() {
               </div>
             )}
 
-            {/* 5 MODE-SPECIFIC AUTHENTIC DIGITAL TICKETS */}
+            {/* 5 MODE-SPECIFIC AUTHENTIC DIGITAL TICKETS + GUARANTEED NON-EMPTY FALLBACK */}
             {primaryMode === 'AIRWAY' && (
               <AirwayTicketView
                 booking={booking}
@@ -458,6 +540,18 @@ export function QRBoardingPassPage() {
                 qrCodeData={qrCodeData}
               />
             )}
+
+            {/* Guaranteed Non-Empty Fallback Ticket Card */}
+            {!['AIRWAY', 'RAILWAY', 'ROADWAY', 'WATERWAY', 'STAY'].includes(primaryMode) && (
+              <GeneralTicketView
+                booking={booking}
+                inventory={primaryInventory}
+                passengers={passengers}
+                seatLabels={seatLabels}
+                qrCodeData={qrCodeData}
+                primaryMode={primaryMode}
+              />
+            )}
           </div>
         )}
       </main>
@@ -471,13 +565,13 @@ export function QRBoardingPassPage() {
 // 1. AIRWAYS TICKET (Airline Boarding Pass / E-Ticket Receipt)
 // -------------------------------------------------------------
 function AirwayTicketView({ booking, inventory, passengers, seatLabels, qrCodeData }) {
-  const flightNo = inventory?.code || inventory?.flightNumber || 'AI-202';
-  const airline = inventory?.operatorName || 'Air India Express';
+  const flightNo = inventory?.code || inventory?.flightNumber || inventory?.modeDetails?.flightNumber || 'AI-202';
+  const airline = inventory?.operatorName || inventory?.title || 'Air India Express';
   const origin = inventory?.origin || 'DEL';
   const destination = inventory?.destination || 'BOM';
   const depTime = inventory?.departureTime;
   const leadPassenger = booking?.customerName || passengers[0]?.name || 'Valued Passenger';
-  const eTicketNo = `098-${booking.id.replace(/-/g, '').slice(0, 10)}`;
+  const eTicketNo = `098-${String(booking.id || '').replace(/-/g, '').slice(0, 10)}`;
 
   return (
     <div className="vc-card rounded-3xl overflow-hidden border border-slate-200/90 shadow-2xl bg-white text-slate-900">
@@ -550,7 +644,7 @@ function AirwayTicketView({ booking, inventory, passengers, seatLabels, qrCodeDa
             <div>
               <p className="text-slate-500 font-semibold uppercase">Fare Paid</p>
               <p className="text-xs font-bold text-slate-800 mt-0.5">
-                {booking.currency} {Number(booking.paidAmount || booking.totalAmount).toLocaleString('en-IN')}
+                {booking.currency || 'INR'} {Number(booking.paidAmount || booking.totalAmount || 0).toLocaleString('en-IN')}
               </p>
             </div>
           </div>
@@ -592,7 +686,7 @@ function AirwayTicketView({ booking, inventory, passengers, seatLabels, qrCodeDa
 // 2. RAILWAYS TICKET (IRCTC-style Electronic Reservation Slip)
 // -------------------------------------------------------------
 function RailwayTicketView({ booking, inventory, passengers, seatLabels, qrCodeData }) {
-  const trainNo = inventory?.code || inventory?.trainNumber || '12952';
+  const trainNo = inventory?.code || inventory?.trainNumber || inventory?.modeDetails?.trainNumber || '12952';
   const trainName = inventory?.title || inventory?.operatorName || 'Tejas Rajdhani Express';
   const origin = inventory?.origin || 'NDLS (New Delhi)';
   const destination = inventory?.destination || 'MMCT (Mumbai Central)';
@@ -704,8 +798,8 @@ function RailwayTicketView({ booking, inventory, passengers, seatLabels, qrCodeD
 // 3. ROADWAYS TICKET (RedBus-style M-Ticket Voucher)
 // -------------------------------------------------------------
 function RoadwayTicketView({ booking, inventory, passengers, seatLabels, qrCodeData }) {
-  const busOperator = inventory?.operatorName || 'Zingbus Max A/C Sleeper';
-  const busType = inventory?.category || 'BharatBenz Multi-Axle AC Sleeper (2+1)';
+  const busOperator = inventory?.operatorName || inventory?.title || 'Zingbus Max A/C Sleeper';
+  const busType = inventory?.category || inventory?.modeDetails?.category || 'BharatBenz Multi-Axle AC Sleeper (2+1)';
   const origin = inventory?.origin || 'Kashmere Gate ISBT, Delhi';
   const destination = inventory?.destination || 'Sector 43 Bus Stand, Chandigarh';
   const depTime = inventory?.departureTime;
@@ -897,10 +991,55 @@ function WaterwayTicketView({ booking, inventory, passengers, seatLabels, qrCode
 // 5. STAYS TICKET (Hotel Accommodation Voucher)
 // -------------------------------------------------------------
 function StayTicketView({ booking, inventory, passengers, seatLabels, qrCodeData }) {
-  const hotelName = inventory?.title || inventory?.operatorName || 'The Oberoi Grand Palace & Suites';
-  const location = inventory?.origin || inventory?.destination || 'Goa Beachfront, Candolim';
-  const checkInDate = inventory?.departureTime;
+  const seatPreferences = useMemo(
+    () => parseJson(booking?.seatPreferencesJson, {}),
+    [booking?.seatPreferencesJson]
+  );
+
+  const stayOptions = useMemo(() => {
+    const raw = seatPreferences?.stayOptions;
+    if (raw && typeof raw === 'object') return raw;
+    if (typeof raw === 'string') return parseJson(raw, {});
+    return {};
+  }, [seatPreferences]);
+
+  const hotelName = inventory?.title || inventory?.operatorName || 'Taj Fort Aguada Resort & Spa';
+  const location = inventory?.destination || inventory?.origin || 'Goa Beachfront, Candolim';
+  const checkInDate = stayOptions?.checkIn || inventory?.departureTime || booking?.createdAt;
+  const checkOutDate = stayOptions?.checkOut || inventory?.arrivalTime;
   const leadPassenger = booking?.customerName || passengers[0]?.name || 'Valued Guest';
+
+  const nights = useMemo(() => {
+    if (stayOptions?.checkIn && stayOptions?.checkOut) {
+      try {
+        const diff = new Date(stayOptions.checkOut).getTime() - new Date(stayOptions.checkIn).getTime();
+        const n = Math.round(diff / (1000 * 60 * 60 * 24));
+        if (n > 0) return n;
+      } catch {
+        // fallback
+      }
+    }
+    return 1;
+  }, [stayOptions]);
+
+  const rawMealPlan = booking?.mealPlan || seatPreferences?.mealPlan || inventory?.modeDetails?.mealPlan;
+  const mealPlanLabel = useMemo(() => {
+    if (!rawMealPlan) return 'Complimentary Breakfast Included';
+    const upper = String(rawMealPlan).toUpperCase();
+    if (upper === 'HALF_BOARD') return 'Half Board (Breakfast & Dinner Included)';
+    if (upper === 'FULL_BOARD') return 'Full Board (All Meals Included)';
+    if (upper === 'BREAKFAST' || upper === 'CP') return 'Complimentary Continental Breakfast';
+    if (upper === 'ROOM_ONLY' || upper === 'EP') return 'Room Only (European Plan)';
+    return rawMealPlan;
+  }, [rawMealPlan]);
+
+  const adultGuests = stayOptions?.occupancy?.adults || booking?.travelersCount || 1;
+  const childGuests = stayOptions?.occupancy?.children || 0;
+  const roomCount = stayOptions?.roomCount || seatLabels.length || 1;
+
+  const roomCategoryLabel = seatLabels.length
+    ? seatLabels.join(', ')
+    : inventory?.modeDetails?.propertyType || inventory?.modeDetails?.roomCategory || 'Deluxe Heritage Room / Villa';
 
   return (
     <div className="vc-card rounded-3xl overflow-hidden border border-slate-200 shadow-2xl bg-white text-slate-900">
@@ -931,22 +1070,26 @@ function StayTicketView({ booking, inventory, passengers, seatLabels, qrCodeData
 
       <div className="p-6 border-b border-slate-200 bg-emerald-50/30 grid grid-cols-1 sm:grid-cols-3 gap-6 items-center text-xs">
         <div>
-          <p className="font-semibold text-slate-500 uppercase">Check-In</p>
+          <p className="font-semibold text-slate-500 uppercase">Check-In Date</p>
           <p className="text-base font-bold text-slate-900 mt-0.5">{formatDate(checkInDate)}</p>
           <p className="text-slate-600">Standard Time: 2:00 PM</p>
         </div>
 
         <div className="text-center">
-          <p className="font-bold text-emerald-800">1 Night Stay</p>
-          <p className="text-xs text-slate-500 mt-0.5">Guests: {booking.travelersCount} Adults</p>
+          <p className="font-bold text-emerald-800">
+            {nights} {nights > 1 ? 'Nights' : 'Night'} Stay · {roomCount} {roomCount > 1 ? 'Rooms' : 'Room'}
+          </p>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Guests: {adultGuests} Adult{adultGuests > 1 ? 's' : ''}{childGuests > 0 ? `, ${childGuests} Child` : ''}
+          </p>
           <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-            Meal Plan: Complimentary Breakfast
+            {mealPlanLabel}
           </span>
         </div>
 
         <div className="text-right">
-          <p className="font-semibold text-slate-500 uppercase">Check-Out</p>
-          <p className="text-base font-bold text-slate-900 mt-0.5">Next Day</p>
+          <p className="font-semibold text-slate-500 uppercase">Check-Out Date</p>
+          <p className="text-base font-bold text-slate-900 mt-0.5">{formatDate(checkOutDate)}</p>
           <p className="text-slate-600">Standard Time: 11:00 AM</p>
         </div>
       </div>
@@ -955,22 +1098,41 @@ function StayTicketView({ booking, inventory, passengers, seatLabels, qrCodeData
         <div className="md:col-span-2 space-y-4 text-xs">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <p className="text-slate-500 font-semibold uppercase">Guest Name</p>
+              <p className="text-slate-500 font-semibold uppercase">Lead Guest Name</p>
               <p className="text-sm font-bold text-slate-900 mt-0.5">{leadPassenger}</p>
               <p className="text-slate-500 text-[11px] mt-0.5">{booking.customerEmail}</p>
+              {booking.customerPhone && (
+                <p className="text-slate-500 text-[11px]">{booking.customerPhone}</p>
+              )}
             </div>
             <div>
               <p className="text-slate-500 font-semibold uppercase">Room Category / Units</p>
               <p className="text-sm font-mono font-bold text-emerald-700 mt-0.5">
-                {seatLabels.length ? seatLabels.join(', ') : 'Deluxe Pool View Room'}
+                {roomCategoryLabel}
+              </p>
+              <p className="text-slate-500 text-[11px] mt-0.5">
+                Paid Total: {booking.currency || 'INR'} {Number(booking.paidAmount || booking.totalAmount || 0).toLocaleString('en-IN')}
               </p>
             </div>
           </div>
 
+          {passengers.length > 0 && (
+            <div className="pt-2 border-t border-slate-200">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Registered Guests</p>
+              <div className="flex flex-wrap gap-1.5">
+                {passengers.map((p, idx) => (
+                  <span key={idx} className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 font-medium text-[11px]">
+                    {p.name} {p.age ? `(${p.age}y)` : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 space-y-1">
-            <p className="font-bold">Front Desk &amp; Concierge</p>
+            <p className="font-bold">Front Desk &amp; Express Keycard</p>
             <p className="text-[11px] text-slate-600">
-              Present this digital voucher or QR code upon arrival for express keycard dispensing. Government ID required for each staying adult.
+              Present this digital voucher or QR code upon arrival at reception for express check-in. Government ID required for each staying adult.
             </p>
           </div>
         </div>
@@ -978,6 +1140,126 @@ function StayTicketView({ booking, inventory, passengers, seatLabels, qrCodeData
         <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center">
           <QRCodeSVG value={qrCodeData} size={140} level="M" />
           <p className="mt-2 text-[10px] font-mono text-slate-500 uppercase">Express Front-Desk QR</p>
+          <span className="mt-1 font-mono font-bold text-xs text-slate-700">{booking.bookingReference}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------
+// 6. GUARANTEED NON-EMPTY FALLBACK TICKET CARD
+// -------------------------------------------------------------
+function GeneralTicketView({ booking, inventory, passengers, seatLabels, qrCodeData, primaryMode }) {
+  const title = inventory?.title || inventory?.operatorName || 'VoyageCraft Travel Reservation';
+  const origin = inventory?.origin || 'Start Point';
+  const destination = inventory?.destination || 'Destination';
+  const depTime = inventory?.departureTime || booking?.createdAt;
+  const leadPassenger = booking?.customerName || passengers[0]?.name || 'Valued Traveler';
+
+  return (
+    <div className="vc-card rounded-3xl overflow-hidden border border-slate-300 shadow-2xl bg-white text-slate-900">
+      <div className="bg-gradient-to-r from-slate-800 via-indigo-900 to-slate-900 p-6 text-white flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20">
+            <Compass className="w-6 h-6 text-white" />
+          </div>
+          <div>
+            <span className="text-[10px] font-bold tracking-widest uppercase text-sky-200">
+              VOYAGECRAFT DIGITAL TRAVEL PASS
+            </span>
+            <h1 className="text-xl font-bold font-['Space_Grotesk'] leading-tight">{title}</h1>
+            <p className="text-xs text-slate-300">Mode: {primaryMode || 'DIRECT_BOOKING'}</p>
+          </div>
+        </div>
+
+        <div className="text-right">
+          <span className="text-[10px] uppercase font-bold text-sky-200">Booking Reference</span>
+          <p className="text-2xl font-mono font-bold tracking-wider">{booking.bookingReference}</p>
+          <span className="px-2 py-0.5 rounded bg-emerald-500 text-white font-bold text-[10px]">
+            {booking.status || 'CONFIRMED'}
+          </span>
+        </div>
+      </div>
+
+      <div className="p-6 border-b border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-6 items-center text-xs">
+        <div>
+          <p className="font-semibold text-slate-500 uppercase flex items-center gap-1">
+            <MapPin className="w-3.5 h-3.5 text-slate-600" /> Origin / Pickup
+          </p>
+          <p className="text-base font-bold text-slate-900 mt-0.5">{origin}</p>
+          <p className="text-slate-500">Boarding Point Confirmed</p>
+        </div>
+
+        <div className="text-center">
+          <p className="font-bold text-indigo-800">{formatDate(depTime)}</p>
+          <p className="text-xl font-bold font-['Space_Grotesk'] text-slate-900 mt-0.5">{formatTime(depTime)}</p>
+          <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-900 font-bold text-[10px]">
+            {booking.tripType || 'ONE_WAY'}
+          </span>
+        </div>
+
+        <div className="text-right">
+          <p className="font-semibold text-slate-500 uppercase flex sm:justify-end items-center gap-1">
+            <MapPin className="w-3.5 h-3.5 text-slate-600" /> Destination
+          </p>
+          <p className="text-base font-bold text-slate-900 mt-0.5">{destination}</p>
+          <p className="text-slate-500">Check-in / Verification Required</p>
+        </div>
+      </div>
+
+      <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+        <div className="md:col-span-2 space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-slate-500 font-semibold uppercase flex items-center gap-1">
+                <User className="w-3.5 h-3.5 text-slate-500" /> Primary Passenger
+              </p>
+              <p className="text-sm font-bold text-slate-900 mt-0.5">{leadPassenger}</p>
+              <p className="text-slate-500 text-[11px] mt-0.5">{booking.customerEmail}</p>
+              {booking.customerPhone && (
+                <p className="text-slate-500 text-[11px]">{booking.customerPhone}</p>
+              )}
+            </div>
+            <div>
+              <p className="text-slate-500 font-semibold uppercase flex items-center gap-1">
+                <Tag className="w-3.5 h-3.5 text-slate-500" /> Reserved Units / Seats
+              </p>
+              <p className="text-sm font-mono font-bold text-indigo-700 mt-0.5">
+                {seatLabels.length ? seatLabels.join(', ') : 'Direct Booking Assigned'}
+              </p>
+              <p className="text-slate-500 text-[11px] mt-0.5">
+                Total Paid: {booking.currency || 'INR'} {Number(booking.paidAmount || booking.totalAmount || 0).toLocaleString('en-IN')}
+              </p>
+            </div>
+          </div>
+
+          {passengers.length > 0 && (
+            <div className="pt-2 border-t border-slate-200">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Manifest Passengers</p>
+              <div className="flex flex-wrap gap-1.5">
+                {passengers.map((p, idx) => (
+                  <span key={idx} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-medium text-[11px]">
+                    {p.name} {p.age ? `(${p.age}y)` : ''} · {seatLabels[idx] || `Unit ${idx + 1}`}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 space-y-1">
+            <p className="font-bold flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Security Gate QR Verification
+            </p>
+            <p className="text-[11px] text-slate-600">
+              This digital pass is verified against VoyageCraft database. Present QR code at the embarkation gate or front desk for instant security check-in.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center justify-center p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center">
+          <QRCodeSVG value={qrCodeData} size={140} level="M" />
+          <p className="mt-2 text-[10px] font-mono text-slate-500 uppercase">Universal Gate QR</p>
           <span className="mt-1 font-mono font-bold text-xs text-slate-700">{booking.bookingReference}</span>
         </div>
       </div>

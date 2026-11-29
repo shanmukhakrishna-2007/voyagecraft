@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Plus, Upload, Search, X, Edit3, Download, Sparkles, Check, AlertCircle, Calendar
+  Plus, Upload, Search, X, Edit3, Download, Sparkles, Check, AlertCircle,
+  Plane, Bus, Train, Anchor, Hotel, Trash2
 } from 'lucide-react';
 import DataTable from '../portal/components/DataTable';
 import StatusPill from '../portal/components/StatusPill';
@@ -88,6 +89,45 @@ export default function InventoryPage() {
 
   const [bulkStatus, setBulkStatus] = useState('');
   const [bulkProgress, setBulkProgress] = useState(null);
+
+  const plannedTripCount = useMemo(() => {
+    if (!form.repeatSchedule) return 1;
+    const daysOfWeek = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+    const baseDep = form.departureTime ? new Date(form.departureTime) : new Date('2026-12-01T10:00:00');
+    let count = 0;
+    for (let i = 0; i < form.scheduleDurationDays; i++) {
+      const runDate = new Date(baseDep.getTime() + i * 86400000);
+      const dayName = daysOfWeek[runDate.getDay()];
+      if (form.scheduleDays.includes(dayName)) count++;
+    }
+    return Math.max(1, count);
+  }, [form.repeatSchedule, form.departureTime, form.scheduleDays, form.scheduleDurationDays]);
+
+  const handleAddStation = () => {
+    setForm((prev) => ({
+      ...prev,
+      intermediateStations: [
+        ...prev.intermediateStations,
+        { station: '', arrival: '12:00', departure: '12:05', fare: 500 },
+      ],
+    }));
+  };
+
+  const handleRemoveStation = (index) => {
+    setForm((prev) => ({
+      ...prev,
+      intermediateStations: prev.intermediateStations.filter((_, i) => i !== index),
+    }));
+  };
+
+  const handleStationChange = (index, field, value) => {
+    setForm((prev) => ({
+      ...prev,
+      intermediateStations: prev.intermediateStations.map((st, i) =>
+        i === index ? { ...st, [field]: field === 'fare' ? Number(value) : value } : st
+      ),
+    }));
+  };
 
   const fetchInventory = () => {
     setInventoryLoading(true);
@@ -651,134 +691,159 @@ export default function InventoryPage() {
 
       {/* Tailored Add Inventory Drawer */}
       {drawerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex justify-end animate-fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-sm flex justify-end animate-fade-in">
           <form
             onSubmit={handleAddInventory}
-            className="w-full max-w-lg bg-white dark:bg-[#0E141D] border-l border-slate-200 dark:border-white/10 p-6 flex flex-col justify-between overflow-y-auto"
+            className="w-full max-w-2xl bg-white/95 dark:bg-[#0E141D]/95 backdrop-blur-2xl border-l border-slate-200/90 dark:border-white/10 shadow-2xl flex flex-col h-full overflow-hidden"
           >
-            <div className="space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-4">
+            {/* Sticky Header */}
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between shrink-0 bg-white/80 dark:bg-[#0E141D]/80 backdrop-blur-md">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 flex items-center justify-center font-bold">
+                  {formMode === 'AIRWAY' && <Plane className="w-5 h-5" />}
+                  {formMode === 'ROADWAY' && <Bus className="w-5 h-5" />}
+                  {formMode === 'RAILWAY' && <Train className="w-5 h-5" />}
+                  {formMode === 'WATERWAY' && <Anchor className="w-5 h-5" />}
+                  {formMode === 'ACCOMMODATION' && <Hotel className="w-5 h-5" />}
+                </div>
                 <div>
-                  <h2 className="font-['Space_Grotesk'] text-lg font-bold text-slate-900 dark:text-white">
+                  <h2 className="font-['Space_Grotesk'] text-base font-bold text-slate-900 dark:text-white">
                     Add Mode-Specific Inventory
                   </h2>
-                  <p className="text-xs text-slate-500">Auto-generates structured seat maps</p>
+                  <p className="text-xs text-slate-500">Auto-generates structured interactive seat & unit maps</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(false)}
-                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10"
-                >
-                  <X className="w-5 h-5 text-slate-500" />
-                </button>
               </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-500 hover:text-slate-800 dark:hover:text-white transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-              {/* Mode Tabs */}
-              <div className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10">
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+              {/* 5-Pill Segmented Mode Selector */}
+              <div className="grid grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-white/5 border border-slate-200/80 dark:border-white/10">
                 {[
-                  { key: 'AIRWAY', label: 'Airways' },
-                  { key: 'ROADWAY', label: 'Roadways' },
-                  { key: 'RAILWAY', label: 'Railways' },
-                  { key: 'WATERWAY', label: 'Waterways' },
-                  { key: 'ACCOMMODATION', label: 'Stays' },
-                ].map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => {
-                      setFormMode(t.key);
-                      if (t.key === 'AIRWAY') {
-                        setForm((prev) => ({
-                          ...prev,
-                          operatorName: 'IndiGo Airlines',
-                          origin: 'DEL',
-                          destination: 'BOM',
-                          basePrice: 4200,
-                          totalUnits: 36,
-                          layoutTemplate: 'ECONOMY_3_3',
-                        }));
-                      } else if (t.key === 'ROADWAY') {
-                        setForm((prev) => ({
-                          ...prev,
-                          operatorName: 'Zingbus Electric',
-                          origin: 'DEL',
-                          destination: 'MANALI',
-                          basePrice: 1450,
-                          totalUnits: 24,
-                          layoutTemplate: 'SLEEPER_DOUBLE_DECKER',
-                        }));
-                      } else if (t.key === 'RAILWAY') {
-                        setForm((prev) => ({
-                          ...prev,
-                          operatorName: 'Indian Railways (IRCTC)',
-                          origin: 'NDLS',
-                          destination: 'BSB',
-                          basePrice: 1750,
-                          totalUnits: 40,
-                          coachClass: 'CC',
-                        }));
-                      } else if (t.key === 'WATERWAY') {
-                        setForm((prev) => ({
-                          ...prev,
-                          operatorName: 'Cordelia Cruises',
-                          origin: 'MUMBAI',
-                          destination: 'GOA',
-                          basePrice: 8500,
-                          totalUnits: 16,
-                          vesselType: 'CRUISE',
-                        }));
-                      } else {
-                        setForm((prev) => ({
-                          ...prev,
-                          operatorName: 'Taj Hotels & Resorts',
-                          origin: 'Calangute',
-                          destination: 'GOA',
-                          basePrice: 9500,
-                          totalUnits: 12,
-                          roomCategory: 'DELUXE_ROOM',
-                        }));
-                      }
-                    }}
-                    className={`py-1.5 text-[11px] font-bold rounded-lg transition ${
-                      formMode === t.key
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                  { key: 'AIRWAY', label: 'Airways', icon: Plane },
+                  { key: 'ROADWAY', label: 'Roadways', icon: Bus },
+                  { key: 'RAILWAY', label: 'Railways', icon: Train },
+                  { key: 'WATERWAY', label: 'Waterways', icon: Anchor },
+                  { key: 'ACCOMMODATION', label: 'Stays', icon: Hotel },
+                ].map((t) => {
+                  const Icon = t.icon;
+                  const active = formMode === t.key;
+                  return (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => {
+                        setFormMode(t.key);
+                        if (t.key === 'AIRWAY') {
+                          setForm((prev) => ({
+                            ...prev,
+                            operatorName: 'IndiGo Airlines',
+                            origin: 'DEL',
+                            destination: 'BOM',
+                            basePrice: 4200,
+                            totalUnits: 36,
+                            layoutTemplate: 'ECONOMY_3_3',
+                          }));
+                        } else if (t.key === 'ROADWAY') {
+                          setForm((prev) => ({
+                            ...prev,
+                            operatorName: 'Zingbus Electric',
+                            origin: 'DEL',
+                            destination: 'MANALI',
+                            basePrice: 1450,
+                            totalUnits: 24,
+                            layoutTemplate: 'SLEEPER_DOUBLE_DECKER',
+                          }));
+                        } else if (t.key === 'RAILWAY') {
+                          setForm((prev) => ({
+                            ...prev,
+                            operatorName: 'Indian Railways (IRCTC)',
+                            origin: 'NDLS',
+                            destination: 'BSB',
+                            basePrice: 1750,
+                            totalUnits: 40,
+                            coachClass: 'CC',
+                          }));
+                        } else if (t.key === 'WATERWAY') {
+                          setForm((prev) => ({
+                            ...prev,
+                            operatorName: 'Cordelia Cruises',
+                            origin: 'MUMBAI',
+                            destination: 'GOA',
+                            basePrice: 8500,
+                            totalUnits: 16,
+                            vesselType: 'CRUISE',
+                          }));
+                        } else {
+                          setForm((prev) => ({
+                            ...prev,
+                            operatorName: 'Taj Hotels & Resorts',
+                            origin: 'Calangute',
+                            destination: 'GOA',
+                            basePrice: 9500,
+                            totalUnits: 12,
+                            roomCategory: 'DELUXE_ROOM',
+                          }));
+                        }
+                      }}
+                      className={`py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 ${
+                        active
+                          ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30 font-bold'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{t.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {/* Common Fields */}
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Route / Title
-                  </label>
-                  <input
-                    required
-                    placeholder="e.g. Flight 6E-2041 or Vande Bharat Express"
-                    value={form.title}
-                    onChange={(e) => setForm({ ...form, title: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs focus:border-emerald-500 focus:outline-none"
-                  />
+              {/* Section 1: Basic Details & Route */}
+              <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-white/[0.02] border border-slate-200/80 dark:border-white/10 space-y-3.5">
+                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60 dark:border-white/10">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Section 1: Basic Details & Route
+                  </span>
+                  <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    Required Fields
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
+                  <div className="col-span-2">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                      Route / Service Title
+                    </label>
+                    <input
+                      required
+                      placeholder="e.g. Flight 6E-2041 or Vande Bharat Express"
+                      value={form.title}
+                      onChange={(e) => setForm({ ...form, title: e.target.value })}
+                      className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none transition"
+                    />
+                  </div>
+
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                       Operator / Carrier
                     </label>
                     <input
                       required
                       value={form.operatorName}
                       onChange={(e) => setForm({ ...form, operatorName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                      className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                       Base Fare (₹)
                     </label>
                     <input
@@ -786,311 +851,390 @@ export default function InventoryPage() {
                       required
                       value={form.basePrice}
                       onChange={(e) => setForm({ ...form, basePrice: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs font-bold"
+                      className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none transition"
                     />
                   </div>
-                </div>
 
-                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                       Origin Code / City
                     </label>
                     <input
                       required
                       value={form.origin}
                       onChange={(e) => setForm({ ...form, origin: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                      className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                       Destination
                     </label>
                     <input
                       required
                       value={form.destination}
                       onChange={(e) => setForm({ ...form, destination: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                      className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none transition"
                     />
                   </div>
-                </div>
 
-                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                       Departure
                     </label>
                     <input
                       type="datetime-local"
                       value={form.departureTime}
                       onChange={(e) => setForm({ ...form, departureTime: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                      className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none transition"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                       Arrival
                     </label>
                     <input
                       type="datetime-local"
                       value={form.arrivalTime}
                       onChange={(e) => setForm({ ...form, arrivalTime: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs"
+                      className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none transition"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Mode-Specific Custom Fields */}
-              {formMode === 'AIRWAY' && (
-                <div className="p-4 rounded-2xl bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 space-y-3">
-                  <p className="text-xs font-bold text-sky-800 dark:text-sky-300 flex items-center gap-1.5">
-                    ✈ Aircraft Cabin Configuration
-                  </p>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Visual Seat Layout Template
-                    </label>
-                    <select
-                      value={form.layoutTemplate}
-                      onChange={(e) => setForm({ ...form, layoutTemplate: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
-                    >
-                      <option value="ECONOMY_3_3">Economy 3-3 (Airbus A320/A321 Standard + Exit Rows)</option>
-                      <option value="BUSINESS_2_2">Business 2-2 (Wide Recliner Pods)</option>
-                      <option value="FIRST_1_1">Luxury First 1-1 (Private Suite Pods)</option>
-                      <option value="ECONOMY_3_3_BUSINESS_2_2">Mixed: Business 2-2 + Economy 3-3</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Total Seats (auto-mapped across fuselage columns)
-                    </label>
-                    <input
-                      type="number"
-                      value={form.totalUnits}
-                      onChange={(e) => setForm({ ...form, totalUnits: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
-                    />
-                  </div>
+              {/* Section 2: Mode-Specific Builder */}
+              <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-white/[0.02] border border-slate-200/80 dark:border-white/10 space-y-3.5">
+                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60 dark:border-white/10">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    Section 2: {formMode === 'AIRWAY' && '✈ Aircraft Cabin Configuration'}
+                    {formMode === 'ROADWAY' && '🚌 Bus Chassis Configuration'}
+                    {formMode === 'RAILWAY' && '🚆 Train Coach & Quota Configuration'}
+                    {formMode === 'WATERWAY' && '🚢 Marine Vessel Configuration'}
+                    {formMode === 'ACCOMMODATION' && '🏨 Property & Room Configuration'}
+                  </span>
                 </div>
-              )}
 
-              {formMode === 'ROADWAY' && (
-                <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-3">
-                  <p className="text-xs font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                    🚌 Bus Chassis Configuration
-                  </p>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Bus Layout Template
-                    </label>
-                    <select
-                      value={form.layoutTemplate}
-                      onChange={(e) => setForm({ ...form, layoutTemplate: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
-                    >
-                      <option value="SLEEPER_DOUBLE_DECKER">AC Sleeper Double-Decker 2+1 (Lower & Upper Decks)</option>
-                      <option value="SEATER_2_2">AC Seater 2+2 (Pushback Executive Chairs)</option>
-                      <option value="HYBRID">Hybrid: Lower Seater 2+2 + Upper Sleeper 2+1</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Total Berths / Seats
-                    </label>
-                    <input
-                      type="number"
-                      value={form.totalUnits}
-                      onChange={(e) => setForm({ ...form, totalUnits: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {formMode === 'RAILWAY' && (
-                <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
-                  <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                    🚆 Train Coach & Quota Configuration
-                  </p>
+                {formMode === 'AIRWAY' && (
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Coach Class
+                      <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                        Visual Seat Layout Template
                       </label>
                       <select
-                        value={form.coachClass}
-                        onChange={(e) => setForm({ ...form, coachClass: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
+                        value={form.layoutTemplate}
+                        onChange={(e) => setForm({ ...form, layoutTemplate: e.target.value })}
+                        className="w-full h-10 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
                       >
-                        <option value="CC">Vande Bharat / Chair Car (CC 2+3)</option>
-                        <option value="EC">Executive Chair Car (EC 2+2)</option>
-                        <option value="3A">AC 3-Tier (3A - 8 Berth Bays)</option>
-                        <option value="2A">AC 2-Tier (2A - 6 Berth Bays)</option>
-                        <option value="1A">First AC (1A - Cabins & Coupes)</option>
-                        <option value="SL">Sleeper Class (SL - 8 Berth Bays)</option>
+                        <option value="ECONOMY_3_3">Economy 3-3 (Airbus A320/A321 Standard + Exit Rows)</option>
+                        <option value="BUSINESS_2_2">Business 2-2 (Wide Recliner Pods)</option>
+                        <option value="FIRST_1_1">Luxury First 1-1 (Private Suite Pods)</option>
+                        <option value="ECONOMY_3_3_BUSINESS_2_2">Mixed: Business 2-2 + Economy 3-3</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Quota (General vs Tatkal)
+                      <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                        Total Seats (Fuselage Auto-Mapped)
                       </label>
-                      <div className="flex items-center gap-2 pt-1 text-xs font-bold">
-                        <span>GN {form.generalQuota}%</span>
-                        <input
-                          type="range"
-                          min="50"
-                          max="95"
-                          value={form.generalQuota}
-                          onChange={(e) => setForm({ ...form, generalQuota: Number(e.target.value), tatkalQuota: 100 - Number(e.target.value) })}
-                          className="w-20"
-                        />
-                        <span>TQ {form.tatkalQuota}%</span>
+                      <input
+                        type="number"
+                        value={form.totalUnits}
+                        onChange={(e) => setForm({ ...form, totalUnits: e.target.value })}
+                        className="w-full h-10 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {formMode === 'ROADWAY' && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                        Bus Layout Template
+                      </label>
+                      <select
+                        value={form.layoutTemplate}
+                        onChange={(e) => setForm({ ...form, layoutTemplate: e.target.value })}
+                        className="w-full h-10 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
+                      >
+                        <option value="SLEEPER_DOUBLE_DECKER">AC Sleeper Double-Decker 2+1 (Lower & Upper Decks)</option>
+                        <option value="SEATER_2_2">AC Seater 2+2 (Pushback Executive Chairs)</option>
+                        <option value="HYBRID">Hybrid: Lower Seater 2+2 + Upper Sleeper 2+1</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                        Total Berths / Seats
+                      </label>
+                      <input
+                        type="number"
+                        value={form.totalUnits}
+                        onChange={(e) => setForm({ ...form, totalUnits: e.target.value })}
+                        className="w-full h-10 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {formMode === 'RAILWAY' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                          Coach Class
+                        </label>
+                        <select
+                          value={form.coachClass}
+                          onChange={(e) => setForm({ ...form, coachClass: e.target.value })}
+                          className="w-full h-10 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
+                        >
+                          <option value="CC">Vande Bharat / Chair Car (CC 2+3)</option>
+                          <option value="EC">Executive Chair Car (EC 2+2)</option>
+                          <option value="3A">AC 3-Tier (3A - 8 Berth Bays)</option>
+                          <option value="2A">AC 2-Tier (2A - 6 Berth Bays)</option>
+                          <option value="1A">First AC (1A - Cabins & Coupes)</option>
+                          <option value="SL">Sleeper Class (SL - 8 Berth Bays)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                          Quota Split (General vs Tatkal)
+                        </label>
+                        <div className="flex items-center gap-2 h-10 px-3 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                            GN {form.generalQuota}%
+                          </span>
+                          <input
+                            type="range"
+                            min="50"
+                            max="95"
+                            value={form.generalQuota}
+                            onChange={(e) => setForm({ ...form, generalQuota: Number(e.target.value), tatkalQuota: 100 - Number(e.target.value) })}
+                            className="flex-1 accent-emerald-600 h-1.5 cursor-pointer"
+                          />
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                            TQ {form.tatkalQuota}%
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Intermediate Stations Editor */}
+                    <div className="space-y-2 pt-2 border-t border-slate-200/60 dark:border-white/10">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">
+                          Intermediate Stops & Fares
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleAddStation}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition flex items-center gap-1"
+                        >
+                          <Plus className="w-3 h-3" /> Add Stop
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                        {form.intermediateStations.map((st, idx) => (
+                          <div
+                            key={idx}
+                            className="grid grid-cols-12 gap-2 items-center p-2 rounded-xl bg-white dark:bg-slate-900/70 border border-slate-200/70 dark:border-white/10 text-xs"
+                          >
+                            <div className="col-span-4">
+                              <input
+                                placeholder="Code (e.g. CNB)"
+                                value={st.station}
+                                onChange={(e) => handleStationChange(idx, 'station', e.target.value)}
+                                className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-xs font-bold uppercase"
+                              />
+                            </div>
+                            <div className="col-span-3">
+                              <input
+                                placeholder="Arr"
+                                value={st.arrival}
+                                onChange={(e) => handleStationChange(idx, 'arrival', e.target.value)}
+                                className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-xs text-center"
+                              />
+                            </div>
+                            <div className="col-span-4">
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-slate-400">₹</span>
+                                <input
+                                  type="number"
+                                  placeholder="Fare"
+                                  value={st.fare}
+                                  onChange={(e) => handleStationChange(idx, 'fare', e.target.value)}
+                                  className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-xs font-semibold"
+                                />
+                              </div>
+                            </div>
+                            <div className="col-span-1 flex justify-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveStation(idx)}
+                                disabled={form.intermediateStations.length <= 1}
+                                className="p-1 rounded text-slate-400 hover:text-rose-500 disabled:opacity-30 transition"
+                                title="Delete Stop"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    Intermediate Stops: New Delhi (NDLS) → Kanpur Central (CNB) → Varanasi (BSB)
-                  </div>
-                </div>
-              )}
+                )}
 
-              {formMode === 'WATERWAY' && (
-                <div className="p-4 rounded-2xl bg-cyan-50 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-800 space-y-3">
-                  <p className="text-xs font-bold text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5">
-                    🚢 Marine Vessel Configuration
-                  </p>
+                {formMode === 'WATERWAY' && (
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                         Vessel Type
                       </label>
                       <select
                         value={form.vesselType}
                         onChange={(e) => setForm({ ...form, vesselType: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
+                        className="w-full h-10 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
                       >
                         <option value="CRUISE">Cruise Liner (Royal Cabins + Balconies)</option>
                         <option value="FERRY">High-Speed Ro-Pax Ferry (Upper AC Deck)</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                      <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
                         Pier / Jetty Gate
                       </label>
                       <input
                         value={form.pierGate}
                         onChange={(e) => setForm({ ...form, pierGate: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
+                        className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
                   </div>
-                </div>
-              )}
+                )}
 
-              {formMode === 'ACCOMMODATION' && (
-                <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 space-y-3">
-                  <p className="text-xs font-bold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
-                    🏨 Property & Room Configuration
-                  </p>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Room Category
-                      </label>
-                      <select
-                        value={form.roomCategory}
-                        onChange={(e) => setForm({ ...form, roomCategory: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
-                      >
-                        <option value="DELUXE_ROOM">Deluxe King Room</option>
-                        <option value="FAMILY_SUITE">Family Suite</option>
-                        <option value="VILLA_SUITE">Private Pool Villa</option>
-                      </select>
+                {formMode === 'ACCOMMODATION' && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                          Room Category
+                        </label>
+                        <select
+                          value={form.roomCategory}
+                          onChange={(e) => setForm({ ...form, roomCategory: e.target.value })}
+                          className="w-full h-10 px-3 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
+                        >
+                          <option value="DELUXE_ROOM">Deluxe King Room</option>
+                          <option value="FAMILY_SUITE">Family Suite</option>
+                          <option value="VILLA_SUITE">Private Pool Villa</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                          Weekend Multiplier
+                        </label>
+                        <input
+                          type="number"
+                          step="0.05"
+                          value={form.weekendMultiplier}
+                          onChange={(e) => setForm({ ...form, weekendMultiplier: e.target.value })}
+                          className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs font-bold text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
+                        />
+                      </div>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                        Weekend Multiplier
+                      <label className="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-1">
+                        Amenities (comma-separated)
                       </label>
                       <input
-                        type="number"
-                        step="0.05"
-                        value={form.weekendMultiplier}
-                        onChange={(e) => setForm({ ...form, weekendMultiplier: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs font-bold"
+                        value={form.amenities}
+                        onChange={(e) => setForm({ ...form, amenities: e.target.value })}
+                        className="w-full h-10 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200 dark:border-white/10 text-xs text-slate-800 dark:text-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                      Amenities
-                    </label>
-                    <input
-                      value={form.amenities}
-                      onChange={(e) => setForm({ ...form, amenities: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs"
-                    />
-                  </div>
-                </div>
-              )}
+                )}
+              </div>
 
-              {/* Schedule Publisher Toggle for Airway/Roadway */}
+              {/* Section 3: Schedule Publisher for Airway / Roadway */}
               {(formMode === 'AIRWAY' || formMode === 'ROADWAY') && (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 space-y-2.5">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.repeatSchedule}
-                      onChange={(e) => setForm({ ...form, repeatSchedule: e.target.checked })}
-                      className="w-4 h-4 text-emerald-600 rounded"
-                    />
-                    <span className="text-xs font-bold text-slate-800 dark:text-white flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                      Recurring Schedule Publisher (Bulk API)
+                <div className="p-4 rounded-2xl bg-slate-50/70 dark:bg-white/[0.02] border border-slate-200/80 dark:border-white/10 space-y-3.5">
+                  <div className="flex items-center justify-between pb-1 border-b border-slate-200/60 dark:border-white/10">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Section 3: Recurring Schedule Publisher
                     </span>
-                  </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={form.repeatSchedule}
+                        onChange={(e) => setForm({ ...form, repeatSchedule: e.target.checked })}
+                        className="w-4 h-4 text-emerald-600 rounded accent-emerald-600"
+                      />
+                      <span className="text-xs font-bold text-slate-800 dark:text-white">Enable Recurring</span>
+                    </label>
+                  </div>
+
                   {form.repeatSchedule && (
-                    <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-white/10 text-xs">
-                      <p className="text-[11px] text-slate-500">Run on days:</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((day) => (
-                          <button
-                            key={day}
-                            type="button"
-                            onClick={() => {
-                              const exists = form.scheduleDays.includes(day);
-                              setForm({
-                                ...form,
-                                scheduleDays: exists
-                                  ? form.scheduleDays.filter((d) => d !== day)
-                                  : [...form.scheduleDays, day],
-                              });
-                            }}
-                            className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
-                              form.scheduleDays.includes(day)
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-white dark:bg-white/5 border border-slate-200 text-slate-600'
-                            }`}
-                          >
-                            {day}
-                          </button>
-                        ))}
+                    <div className="space-y-3 pt-1">
+                      <div>
+                        <p className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold mb-2">
+                          Operational Days:
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'].map((day) => {
+                            const isSel = form.scheduleDays.includes(day);
+                            return (
+                              <button
+                                key={day}
+                                type="button"
+                                onClick={() => {
+                                  const exists = form.scheduleDays.includes(day);
+                                  setForm({
+                                    ...form,
+                                    scheduleDays: exists
+                                      ? form.scheduleDays.filter((d) => d !== day)
+                                      : [...form.scheduleDays, day],
+                                  });
+                                }}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                                  isSel
+                                    ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/30'
+                                    : 'bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-emerald-400'
+                                }`}
+                              >
+                                {day}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3 pt-1">
-                        <span className="text-[11px] text-slate-500">Publish forward:</span>
-                        {[7, 15, 30].map((days) => (
-                          <label key={days} className="flex items-center gap-1 cursor-pointer">
-                            <input
-                              type="radio"
-                              name="duration"
-                              checked={form.scheduleDurationDays === days}
-                              onChange={() => setForm({ ...form, scheduleDurationDays: days })}
-                            />
-                            <span>{days} Days</span>
-                          </label>
-                        ))}
+
+                      <div className="flex items-center justify-between pt-1">
+                        <div className="flex items-center gap-3">
+                          <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold">
+                            Duration:
+                          </span>
+                          {[7, 15, 30].map((days) => (
+                            <label key={days} className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer text-slate-700 dark:text-slate-300">
+                              <input
+                                type="radio"
+                                name="duration"
+                                className="accent-emerald-600"
+                                checked={form.scheduleDurationDays === days}
+                                onChange={() => setForm({ ...form, scheduleDurationDays: days })}
+                              />
+                              <span>{days} Days</span>
+                            </label>
+                          ))}
+                        </div>
+
+                        {/* Live Trip Count Summary Pill */}
+                        <div className="px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-[11px] font-bold text-emerald-800 dark:text-emerald-300 shadow-sm">
+                          Will publish {plannedTripCount} departures forward over {form.scheduleDurationDays} days
+                        </div>
                       </div>
                     </div>
                   )}
@@ -1098,20 +1242,21 @@ export default function InventoryPage() {
               )}
             </div>
 
-            <div className="pt-5 border-t border-slate-200 dark:border-white/10 flex items-center justify-end gap-3">
+            {/* Sticky Footer */}
+            <div className="px-6 py-4 border-t border-slate-200 dark:border-white/10 flex items-center justify-end gap-3 shrink-0 bg-white/80 dark:bg-[#0E141D]/80 backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-white/5 text-xs font-semibold text-slate-600 dark:text-slate-300"
+                className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/5 dark:hover:bg-white/10 text-xs font-semibold text-slate-600 dark:text-slate-300 transition"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/30 disabled:opacity-50"
+                className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/30 disabled:opacity-50 transition"
               >
-                {submitting ? 'Creating...' : form.repeatSchedule ? 'Publish Bulk Schedule' : 'Create Inventory'}
+                {submitting ? 'Creating...' : form.repeatSchedule ? `Publish Bulk Schedule (${plannedTripCount} Trips)` : 'Create / Publish Inventory'}
               </button>
             </div>
           </form>
@@ -1120,8 +1265,8 @@ export default function InventoryPage() {
 
       {/* Bulk JSON / CSV Modal with 1-Click Seeder */}
       {bulkModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0E141D] border border-slate-200 dark:border-white/10 p-6 space-y-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+          <div className="w-full max-w-xl rounded-3xl bg-white/95 dark:bg-[#0E141D]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/10 p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-4">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-600 flex items-center justify-center">

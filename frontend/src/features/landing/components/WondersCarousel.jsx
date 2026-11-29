@@ -230,11 +230,10 @@ export function WondersCarousel() {
               key={category}
               type="button"
               onClick={() => handleFilterChange(category)}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${
-                filter === category
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold transition ${filter === category
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'bg-white/75 backdrop-blur-md border border-white/70 text-slate-700 hover:bg-white'
-              }`}
+                }`}
             >
               {category}
             </button>
@@ -313,9 +312,8 @@ export function WondersCarousel() {
                   type="button"
                   onClick={() => setIndex(idx)}
                   aria-label={`Show ${item.name}`}
-                  className={`h-1.5 rounded-full transition-all ${
-                    safeIndex === idx ? 'w-6 bg-sky-600' : 'w-1.5 bg-slate-300 hover:bg-slate-400'
-                  }`}
+                  className={`h-1.5 rounded-full transition-all ${safeIndex === idx ? 'w-6 bg-sky-600' : 'w-1.5 bg-slate-300 hover:bg-slate-400'
+                    }`}
                 />
               ))}
             </div>
